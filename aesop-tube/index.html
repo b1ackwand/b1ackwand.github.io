@@ -305,6 +305,7 @@ requestAnimationFrame(tick);
 $('load').classList.add('done');
 await new Promise(r=>setTimeout(r,30));
 pt.setScene(scene,camera); updCam(); pt.updateCamera();
+window.__app={pt,renderer,scene,camera};
 
 ready=true;
 }
