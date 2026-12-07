@@ -163,7 +163,7 @@ function setTubeFrame(fr){
     sn[a]+=nx;sn[a+1]+=ny;sn[a+2]+=nz;sn[b]+=nx;sn[b+1]+=ny;sn[b+2]+=nz;sn[c]+=nx;sn[c+1]+=ny;sn[c+2]+=nz;}
   const pa=posA.array,na=nrmA.array;
   for(let r=0;r<R;r++){const s=rmap[r]*3,d=r*3; pa[d]=sp[s];pa[d+1]=sp[s+1];pa[d+2]=sp[s+2];
-    const x=sn[s],y=sn[s+1],z=sn[s+2],l=Math.hypot(x,y,z)||1; na[d]=x/l;na[d+1]=y/l;na[d+2]=z/l;}
+    const x=sn[s],y=sn[s+1],z=sn[s+2],l=Math.hypot(x,y,z); if(l>1e-12){na[d]=x/l;na[d+1]=y/l;na[d+2]=z/l;}else{na[d]=0;na[d+1]=1;na[d+2]=0;}}
   posA.needsUpdate=nrmA.needsUpdate=true;
   for(const g of [paintGeo,crimpGeo]){g.computeBoundingBox();g.computeBoundingSphere();}
 }
@@ -208,7 +208,7 @@ const VS='varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.
 const rtDen=new THREE.WebGLRenderTarget(1,1,{type:THREE.HalfFloatType,depthBuffer:false});
 const denMat=new THREE.ShaderMaterial({uniforms:{map:{value:null},sigma:{value:1},res:{value:new THREE.Vector2()}},vertexShader:VS,depthTest:false,depthWrite:false,toneMapped:false,
 fragmentShader:`uniform sampler2D map;uniform float sigma;uniform vec2 res;varying vec2 vUv;const vec3 W=vec3(.2126,.7152,.0722);
-vec3 cmp(vec3 c){c=clamp(c,0.,64.);return c/(1.+dot(c,W));}vec3 unc(vec3 c){return c/max(1.-dot(c,W),1e-3);}
+vec3 cmp(vec3 c){if(any(equal(floatBitsToUint(c)&uvec3(0x7f800000u),uvec3(0x7f800000u))))c=vec3(0.);c=clamp(c,0.,64.);return c/(1.+dot(c,W));}vec3 unc(vec3 c){return c/max(1.-dot(c,W),1e-3);}
 void main(){vec3 c0=cmp(texture2D(map,vUv).rgb);if(sigma<.35){gl_FragColor=vec4(unc(c0),1.);return;}
 float rad=floor(1.8*sigma+.5),rq=rad*rad,is2=.5/(sigma*sigma),it2=.5/(.12*.12);vec3 acc=vec3(0.);float z=0.;
 for(float x=-rad;x<=rad;x++){float h=floor(sqrt(rq-x*x));for(float y=-h;y<=h;y++){vec2 d=vec2(x,y);vec3 w=cmp(texture2D(map,vUv+d/res).rgb);vec3 dc=w-c0;float f=exp(-dot(d,d)*is2-dot(dc,dc)*it2);z+=f;acc+=f*w;}}

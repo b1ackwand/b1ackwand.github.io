@@ -7762,7 +7762,7 @@ class PhysicalPathTracingMaterial extends MaterialBase {
 
 						// adjust the throughput and discard and exit if we find discard the sample if there are any NaNs
 						state.throughputColor *= scatterRec.color / scatterRec.pdf;
-						if ( any( isnan( state.throughputColor ) ) || any( isinf( state.throughputColor ) ) ) {
+						if ( any( equal( floatBitsToUint( state.throughputColor ) & uvec3( 0x7f800000u ), uvec3( 0x7f800000u ) ) ) ) {
 
 							break;
 
@@ -7777,7 +7777,7 @@ class PhysicalPathTracingMaterial extends MaterialBase {
 					}
 
 					// ограничение светлячков (патч)
-					{ float lumC = dot( gl_FragColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) ); if ( lumC > 10.0 ) gl_FragColor.rgb *= 10.0 / lumC; }
+					{ if ( any( equal( floatBitsToUint( gl_FragColor.rgb ) & uvec3( 0x7f800000u ), uvec3( 0x7f800000u ) ) ) ) gl_FragColor.rgb = vec3( 0.0 ); float lumC = dot( gl_FragColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) ); if ( lumC > 10.0 ) gl_FragColor.rgb *= 10.0 / lumC; }
 
 					gl_FragColor.a *= opacity;
 
