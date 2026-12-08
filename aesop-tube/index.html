@@ -223,27 +223,39 @@ const frames=new Int16Array(F*3*N);
 {const acc=new Int16Array(3*N); for(let f=0;f<F;f++){const b=f*3*N; for(let i=0;i<3*N;i++) acc[i]+=deltas[b+i]; frames.set(acc,b);}}
 const lo=M.lo, sc=[0,1,2].map(a=>(M.hi[a]-lo[a])/65535);
 const srcTri=new Uint32Array(T*3); for(let i=0;i<T*3;i++) srcTri[i]=rmap[rtri[i]];
-const sp=new Float32Array(N*3), sn=new Float32Array(N*3);
-const posA=new THREE.BufferAttribute(new Float32Array(R*3),3), nrmA=new THREE.BufferAttribute(new Float32Array(R*3),3), uvA=new THREE.BufferAttribute(new Float32Array(ruv),2);
-const mkGeo=(a,b)=>{const g=new THREE.BufferGeometry(); g.setAttribute('position',posA); g.setAttribute('normal',nrmA); g.setAttribute('uv',uvA); g.setIndex(new THREE.BufferAttribute(new Uint32Array(rtri.subarray(a,b)),1)); return g;};
-const g0=M.groups[0]*3, paintGeo=mkGeo(0,g0), crimpGeo=mkGeo(g0,T*3);
+const sp=new Float32Array(N*3);
+// per-corner vertices so normals can split along creases (smooth by angle, recomputed every frame)
+const C3=T*3, fn=new Float32Array(T*3), fa=new Float32Array(T);
+const adjS=new Uint32Array(N+1); for(let i=0;i<C3;i++) adjS[srcTri[i]+1]++; for(let i=0;i<N;i++) adjS[i+1]+=adjS[i];
+const adj=new Uint32Array(C3); {const fillp=adjS.slice(0,N); for(let i=0;i<C3;i++) adj[fillp[srcTri[i]]++]=(i/3)|0;}
+const COS_SPLIT=Math.cos(38*Math.PI/180);
+const posA=new THREE.BufferAttribute(new Float32Array(C3*3),3), nrmA=new THREE.BufferAttribute(new Float32Array(C3*3),3);
+const cuv=new Float32Array(C3*2); for(let i=0;i<C3;i++){cuv[i*2]=ruv[rtri[i]*2];cuv[i*2+1]=ruv[rtri[i]*2+1];}
+const uvA=new THREE.BufferAttribute(cuv,2);
+const seq=(a,b)=>{const x=new Uint32Array(b-a);for(let i=0;i<x.length;i++)x[i]=a+i;return x;};
+const mkGeo=(a,b)=>{const g=new THREE.BufferGeometry(); g.setAttribute('position',posA); g.setAttribute('normal',nrmA); g.setAttribute('uv',uvA); g.setIndex(new THREE.BufferAttribute(seq(a,b),1)); return g;};
+const g0=M.groups[0]*3, paintGeo=mkGeo(0,g0), crimpGeo=mkGeo(g0,C3);
+// inner wall: a copy pushed 0.1 mm inward so it never coincides with the outer surface
+const posIn=new THREE.BufferAttribute(new Float32Array(g0*3),3);
+const insideGeo=new THREE.BufferGeometry(); insideGeo.setAttribute('position',posIn); insideGeo.setAttribute('normal',new THREE.BufferAttribute(nrmA.array.subarray(0,g0*3),3)); insideGeo.setAttribute('uv',new THREE.BufferAttribute(cuv.subarray(0,g0*2),2)); insideGeo.setIndex(new THREE.BufferAttribute(seq(0,g0),1));
 function setTubeFrame(fr){
   const f=Math.min(Math.max((fr-1)/STEP,0),F-1), f0=Math.floor(f), f1=Math.min(f0+1,F-1), t=f-f0;
   for(let a=0;a<3;a++){const b0=f0*3*N+a*N,b1=f1*3*N+a*N,l=lo[a],s=sc[a];
     for(let i=0;i<N;i++){const q0=frames[b0+i]+32768,q1=frames[b1+i]+32768; sp[i*3+a]=l+s*(q0+(q1-q0)*t);} }
-  sn.fill(0);
-  for(let k=0;k<T*3;k+=3){const a=srcTri[k]*3,b=srcTri[k+1]*3,c=srcTri[k+2]*3;
+  for(let k=0,tI=0;k<C3;k+=3,tI++){const a=srcTri[k]*3,b=srcTri[k+1]*3,c=srcTri[k+2]*3;
     const ux=sp[b]-sp[a],uy=sp[b+1]-sp[a+1],uz=sp[b+2]-sp[a+2],vx=sp[c]-sp[a],vy=sp[c+1]-sp[a+1],vz=sp[c+2]-sp[a+2];
-    const nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;
-    sn[a]+=nx;sn[a+1]+=ny;sn[a+2]+=nz;sn[b]+=nx;sn[b+1]+=ny;sn[b+2]+=nz;sn[c]+=nx;sn[c+1]+=ny;sn[c+2]+=nz;}
+    const nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx,l=Math.hypot(nx,ny,nz);
+    fa[tI]=l; if(l>1e-20){fn[k]=nx/l;fn[k+1]=ny/l;fn[k+2]=nz/l;}else{fn[k]=0;fn[k+1]=1;fn[k+2]=0;}}
   const pa=posA.array,na=nrmA.array;
-  for(let r=0;r<R;r++){const s=rmap[r]*3,d=r*3; pa[d]=sp[s];pa[d+1]=sp[s+1];pa[d+2]=sp[s+2];
-    const x=sn[s],y=sn[s+1],z=sn[s+2],l=Math.hypot(x,y,z); if(l>1e-12){na[d]=x/l;na[d+1]=y/l;na[d+2]=z/l;}else{na[d]=0;na[d+1]=1;na[d+2]=0;}}
+  for(let i=0;i<C3;i++){const v=srcTri[i], tI=(i/3)|0, t3=tI*3, d=i*3, s=v*3;
+    pa[d]=sp[s];pa[d+1]=sp[s+1];pa[d+2]=sp[s+2];
+    const ox=fn[t3],oy=fn[t3+1],oz=fn[t3+2]; let x=0,y=0,z=0;
+    for(let j=adjS[v];j<adjS[v+1];j++){const q=adj[j]*3; if(fn[q]*ox+fn[q+1]*oy+fn[q+2]*oz>=COS_SPLIT){const w=fa[adj[j]];x+=fn[q]*w;y+=fn[q+1]*w;z+=fn[q+2]*w;}}
+    const l=Math.hypot(x,y,z); if(l>1e-20){na[d]=x/l;na[d+1]=y/l;na[d+2]=z/l;}else{na[d]=ox;na[d+1]=oy;na[d+2]=oz;}}
+  {const pi=posIn.array; for(let i=0;i<g0*3;i++) pi[i]=pa[i]-na[i]*1e-4; posIn.needsUpdate=true; insideGeo.attributes.normal.needsUpdate=true;}
   posA.needsUpdate=nrmA.needsUpdate=true;
-  for(const g of [paintGeo,crimpGeo]){g.computeBoundingBox();g.computeBoundingSphere();}
+  for(const g of [paintGeo,insideGeo,crimpGeo]){g.computeBoundingBox();g.computeBoundingSphere();}
 }
-
-
 /* label colour: paint = mix(ink, colour, mask) */
 const MW=maskImg.width,MH=maskImg.height;
 const mc=document.createElement('canvas'); mc.width=MW; mc.height=MH;
@@ -264,11 +276,13 @@ function paintLabel(lin){
 tCap.colorSpace=THREE.SRGBColorSpace;
 for(const t of [tCap,tCapR,tCapN]){t.wrapS=t.wrapT=THREE.RepeatWrapping; t.repeat.set(3,3);}
 for(const t of [tLabR,tCap,tCapR,tCapN]) t.anisotropy=8;
-const matPaint=new THREE.MeshPhysicalMaterial({map:tLab,roughnessMap:tLabR,roughness:1,clearcoat:.25,clearcoatRoughness:.25,side:THREE.DoubleSide});
+const matPaint=new THREE.MeshPhysicalMaterial({map:tLab,roughnessMap:tLabR,roughness:1,clearcoat:.25,clearcoatRoughness:.25,side:THREE.FrontSide});
+// the inside of the tube: dark, like tube_inside_dark in Blender
+const matInside=new THREE.MeshPhysicalMaterial({color:new THREE.Color().setRGB(.02,.02,.02),roughness:.8,side:THREE.BackSide});
 const matAlu=new THREE.MeshPhysicalMaterial({color:new THREE.Color().setRGB(.64,.64,.64),metalness:1,roughness:.2,side:THREE.DoubleSide});
 const matCap=new THREE.MeshPhysicalMaterial({map:tCap,roughnessMap:tCapR,roughness:1,normalMap:tCapN,normalScale:new THREE.Vector2(.2,.2)});
 setTubeFrame(P.frame);
-scene.add(new THREE.Mesh(paintGeo,matPaint),new THREE.Mesh(crimpGeo,matAlu));
+scene.add(new THREE.Mesh(paintGeo,matPaint),new THREE.Mesh(insideGeo,matInside),new THREE.Mesh(crimpGeo,matAlu));
 {let o=0; for(const p of meta.parts){const g=new THREE.BufferGeometry(), cut=(n,C)=>{const a=new C(partsBuf.slice(o,o+n*C.BYTES_PER_ELEMENT)); o+=n*C.BYTES_PER_ELEMENT; return a;};
   g.setAttribute('position',new THREE.BufferAttribute(cut(p.V*3,Float32Array),3));
   g.setAttribute('normal',new THREE.BufferAttribute(cut(p.V*3,Float32Array),3));
