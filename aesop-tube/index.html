@@ -1,83 +1,115 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Aesop Tube Path Tracer</title>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400&family=IBM+Plex+Sans+Condensed:wght@400;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
-/* VOICE: тихий рабочий инструмент
-   IDEA: монитор в темной студии, ничего лишнего
-   PICTURE: рендер тюбика на весь экран
-   COLOUR and TYPE: графит #111214, натриевый акцент #ff9442; Plex Sans Condensed, Plex Mono для чисел
-   LAYOUT: рендер во весь экран, узкая панель справа, таймлайн снизу */
-:root{color-scheme:dark;--bg:#111214;--glass:rgba(12,13,16,.8);--line:rgba(170,180,195,.16);--ink:#dde1e6;--dim:#858d97;--amber:#ff9442}
+/* VOICE: quiet studio tool, product first
+   IDEA: frosted glass instrument panel floating over a dark product stage
+   PICTURE: the path-traced tube fills the screen; controls are glass layers over it
+   COLOUR and TYPE: near-black stage #141617, white glass, warm amber accent #ffa04d; IBM Plex Sans, Plex Mono for values
+   LAYOUT: full-bleed render, glass panel top right, glass timeline along the bottom */
+:root{color-scheme:dark;--bg:#141617;--ink:#eef1f4;--dim:rgba(235,240,245,.58);--glass:rgba(28,31,36,.42);--edge:rgba(255,255,255,.14);--hi:rgba(255,255,255,.22);--amber:#ffa04d;--amber2:#ff7a3c}
 *{box-sizing:border-box;min-width:0}
-html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:13px/1.4 "IBM Plex Sans Condensed",system-ui,sans-serif;overflow:hidden}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:13px/1.4 "IBM Plex Sans",system-ui,sans-serif;overflow:hidden;-webkit-font-smoothing:antialiased}
 .num{font-family:"IBM Plex Mono",ui-monospace,monospace;font-variant-numeric:tabular-nums}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
-#view{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
-#load{position:fixed;left:16px;bottom:84px;z-index:7;width:240px;color:var(--dim)}
-#load.done{display:none}
-.bar{height:2px;background:var(--line);margin-top:6px}.bar i{display:block;height:100%;width:0;background:var(--amber)}
-.top{position:fixed;left:16px;top:14px;z-index:5;pointer-events:none}
-.top b{display:block;font-size:18px;font-weight:600}
-#stats{margin-top:4px;color:var(--dim)}
-#panel{position:fixed;top:12px;right:12px;width:260px;z-index:6;background:var(--glass);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid var(--line);border-radius:10px;padding:6px 14px 12px}
-#panel.hide{display:none}
-h3{font-size:13px;font-weight:600;margin:12px 0 2px}
-.row{display:grid;grid-template-columns:1fr auto;gap:0 8px;margin:6px 0}
-.row label{color:var(--dim)}.row output{font-size:12px}
-.row input{grid-column:1/-1}
-input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:18px;background:transparent;margin:0;cursor:pointer}
-input[type=range]::-webkit-slider-runnable-track{height:2px;background:var(--line)}
-input[type=range]::-moz-range-track{height:2px;background:var(--line)}
-input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:10px;height:10px;margin-top:-4px;border-radius:50%;background:var(--ink)}
-input[type=range]::-moz-range-thumb{width:10px;height:10px;border:0;border-radius:50%;background:var(--ink)}
-.col{display:flex;justify-content:space-between;align-items:center;margin:8px 0;color:var(--dim)}
-.col input[type=color]{width:42px;height:22px;border:1px solid var(--line);background:none;padding:0;border-radius:4px}
-.col input[type=checkbox]{accent-color:var(--amber);width:16px;height:16px}
-.btns{display:flex;gap:6px;margin:8px 0}
-button{font:inherit;color:var(--ink);background:rgba(255,255,255,.04);border:1px solid var(--line);border-radius:6px;padding:6px 10px;cursor:pointer;min-height:30px}
-button:hover{border-color:rgba(255,148,66,.5)}
-button:focus-visible,input:focus-visible{outline:1px solid var(--amber);outline-offset:1px}
-.tl{position:fixed;left:12px;right:12px;bottom:12px;height:58px;z-index:6;display:grid;grid-template-columns:auto auto 1fr auto;align-items:center;gap:12px;padding:0 14px;background:var(--glass);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid var(--line);border-radius:10px}
-#play{width:40px;height:36px;padding:0}
-#fr{font-size:18px;width:88px}#fr small{font-size:12px;color:var(--dim)}
-.track{position:relative;height:36px}
-.track::before{content:"";position:absolute;left:0;right:0;top:50%;height:12px;transform:translateY(-50%);background:repeating-linear-gradient(90deg,var(--line) 0 1px,transparent 1px calc(100%/17));pointer-events:none}
-#scrub{position:absolute;inset:0;height:36px}
-#scrub::-webkit-slider-thumb{width:3px;height:26px;margin-top:-12px;border-radius:1px;background:var(--amber)}
-#scrub::-moz-range-thumb{width:3px;height:26px;border-radius:1px;background:var(--amber)}
-.tlr{display:flex;gap:8px;align-items:center;color:var(--dim)}
-@media(max-width:720px){#panel{left:12px;right:12px;width:auto;top:auto;bottom:80px;max-height:44vh;overflow:auto}.tl{grid-template-columns:auto auto 1fr}.tlr{display:none}#load{bottom:auto;top:60px}}
+.glass{background:linear-gradient(180deg,rgba(255,255,255,.09),rgba(255,255,255,.03)) ,var(--glass);backdrop-filter:blur(28px) saturate(1.7);-webkit-backdrop-filter:blur(28px) saturate(1.7);border:1px solid var(--edge);box-shadow:inset 0 1px 0 var(--hi),0 20px 50px rgba(0,0,0,.35)}
 </style>
 </head>
 <body>
+<style>
+#view{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.top{position:fixed;left:24px;top:20px;z-index:5;pointer-events:none}
+.top b{display:block;font-size:20px;font-weight:600;letter-spacing:-.01em}
+#stats{margin-top:4px;color:var(--dim);font-size:12px}
+#load{position:fixed;left:24px;bottom:104px;z-index:7;width:220px;color:var(--dim);font-size:12px}
+#load.done{display:none}
+.bar{height:4px;border-radius:4px;background:rgba(255,255,255,.1);margin-top:8px;overflow:hidden}.bar i{display:block;height:100%;width:0;border-radius:4px;background:linear-gradient(90deg,var(--amber),var(--amber2))}
+</style>
 <canvas id="view"></canvas>
-<div class="top"><b>Aesop · Geranium Leaf</b><div id="stats" class="num">загрузка…</div></div>
-<div id="load"><span id="lmsg" class="num">0 МБ</span><div class="bar"><i id="lbar"></i></div></div>
+<div class="top"><b>Aesop · Geranium Leaf</b><div id="stats" class="num">loading…</div></div>
+<div id="load"><span id="lmsg" class="num">0 MB</span><div class="bar"><i id="lbar"></i></div></div>
 
-<aside id="panel">
-<h3>Свет</h3>
-<div class="row"><label for="c_rot">Поворот HDR</label><output id="o_rot" class="num"></output><input id="c_rot" type="range" min="-180" max="180" step="1"></div>
-<div class="row"><label for="c_env">Яркость HDR</label><output id="o_env" class="num"></output><input id="c_env" type="range" min="0" max="4" step="0.05"></div>
-<div class="row"><label for="c_ev">Экспозиция</label><output id="o_ev" class="num"></output><input id="c_ev" type="range" min="-3" max="3" step="0.05"></div>
-<label class="col">Фон<input id="c_bg" type="color"></label>
-<h3>Камера</h3>
-<div class="btns"><button id="camDef">Общий план</button><button id="camBl">Shot_07</button></div>
-<div class="row"><label for="c_focal">Объектив</label><output id="o_focal" class="num"></output><input id="c_focal" type="range" min="35" max="300" step="1"></div>
-<div class="row"><label for="c_fstop">Диафрагма</label><output id="o_fstop" class="num"></output><input id="c_fstop" type="range" min="1.4" max="22" step="0.1"></div>
-<h3>Рендер</h3>
-<div class="row"><label for="c_scale">Разрешение</label><output id="o_scale" class="num"></output><input id="c_scale" type="range" min="0.25" max="1" step="0.05"></div>
-<label class="col">Денойз<input id="c_den" type="checkbox"></label>
+<style>
+#panel{position:fixed;top:16px;right:16px;width:292px;max-height:calc(100% - 132px);overflow-y:auto;scrollbar-width:none;z-index:6;border-radius:22px;padding:8px 18px 16px}
+#panel::-webkit-scrollbar{display:none}
+#panel.hide{display:none}
+h3{font-size:11px;font-weight:600;color:var(--dim);margin:14px 0 4px;text-transform:none}
+.row{margin:12px 0 4px}
+.lab{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px}
+.lab label{color:var(--ink);font-weight:500}
+.lab output{font-size:11.5px;color:var(--dim);background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.08);padding:1px 8px;border-radius:999px}
+input[type=range]{--p:50%;-webkit-appearance:none;appearance:none;width:100%;height:24px;background:transparent;margin:0;cursor:pointer;touch-action:pan-y}
+input[type=range]::-webkit-slider-runnable-track{height:8px;border-radius:8px;background:linear-gradient(90deg,var(--amber) 0,var(--amber2) var(--p),rgba(255,255,255,.1) var(--p));box-shadow:inset 0 1px 2px rgba(0,0,0,.45),0 1px 0 rgba(255,255,255,.06)}
+input[type=range]::-moz-range-track{height:8px;border-radius:8px;background:rgba(255,255,255,.1);box-shadow:inset 0 1px 2px rgba(0,0,0,.45)}
+input[type=range]::-moz-range-progress{height:8px;border-radius:8px;background:linear-gradient(90deg,var(--amber),var(--amber2))}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;height:22px;margin-top:-7px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff,#e4e8ee 55%,#b9c0c9);box-shadow:0 3px 8px rgba(0,0,0,.45),0 0 0 4px rgba(255,255,255,.08),inset 0 -1px 2px rgba(0,0,0,.2);transition:transform .15s,box-shadow .15s}
+input[type=range]::-moz-range-thumb{width:22px;height:22px;border:0;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff,#e4e8ee 55%,#b9c0c9);box-shadow:0 3px 8px rgba(0,0,0,.45),0 0 0 4px rgba(255,255,255,.08)}
+input[type=range]:hover::-webkit-slider-thumb{box-shadow:0 3px 10px rgba(0,0,0,.5),0 0 0 6px rgba(255,160,77,.18)}
+input[type=range]:active::-webkit-slider-thumb{transform:scale(1.15)}
+input[type=range]:focus-visible{outline:none}
+input[type=range]:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 3px var(--amber),0 3px 8px rgba(0,0,0,.45)}
+.sw{display:flex;gap:10px;flex-wrap:wrap;margin:8px 0 2px;align-items:center}
+.sw button{width:30px;height:30px;min-height:0;padding:0;border-radius:50%;border:1px solid rgba(255,255,255,.25);background:var(--c);box-shadow:inset 0 2px 4px rgba(255,255,255,.25),inset 0 -3px 6px rgba(0,0,0,.25),0 2px 6px rgba(0,0,0,.35);transition:transform .15s}
+.sw button:hover{transform:scale(1.08)}
+.sw button.on{outline:2px solid var(--amber);outline-offset:3px}
+.sw label{position:relative;width:30px;height:30px;border-radius:50%;overflow:hidden;border:1px dashed rgba(255,255,255,.4);cursor:pointer;background:conic-gradient(#ff6b6b,#ffd166,#5ee6a0,#4cc9f0,#b388ff,#ff6b6b)}
+.sw label.on{outline:2px solid var(--amber);outline-offset:3px}
+.sw input[type=color]{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%}
+#cname{color:var(--dim);font-size:12px;margin-top:4px}
+.line{display:flex;justify-content:space-between;align-items:center;margin:12px 0}
+.line span{font-weight:500}
+.tog{position:relative;width:44px;height:26px;-webkit-appearance:none;appearance:none;margin:0;border-radius:999px;background:rgba(255,255,255,.12);box-shadow:inset 0 1px 3px rgba(0,0,0,.5);cursor:pointer;transition:background .2s}
+.tog::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff,#d8dde4);box-shadow:0 2px 5px rgba(0,0,0,.4);transition:transform .2s}
+.tog:checked{background:linear-gradient(90deg,var(--amber),var(--amber2))}
+.tog:checked::after{transform:translateX(18px)}
+.bgsw{width:44px;height:26px;border-radius:999px;border:1px solid rgba(255,255,255,.2);padding:0;overflow:hidden;cursor:pointer;background:none}
+.bgsw::-webkit-color-swatch-wrapper{padding:0}.bgsw::-webkit-color-swatch{border:0;border-radius:999px}.bgsw::-moz-color-swatch{border:0;border-radius:999px}
+.btns{display:flex;gap:8px;margin:8px 0}
+button{font:inherit;font-weight:500;color:var(--ink);background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);border-radius:999px;padding:7px 14px;cursor:pointer;min-height:34px;box-shadow:inset 0 1px 0 rgba(255,255,255,.1);transition:background .15s,border-color .15s}
+button:hover{background:rgba(255,255,255,.12);border-color:rgba(255,160,77,.45)}
+button:focus-visible,.tog:focus-visible,.bgsw:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+</style>
+<aside id="panel" class="glass">
+<h3>Tube colour</h3>
+<div class="sw" id="sw"></div>
+<div id="cname"></div>
+<h3>Light</h3>
+<div class="row"><div class="lab"><label for="c_rot">HDR rotation</label><output id="o_rot" class="num"></output></div><input id="c_rot" type="range" min="-180" max="180" step="1"></div>
+<div class="row"><div class="lab"><label for="c_env">HDR intensity</label><output id="o_env" class="num"></output></div><input id="c_env" type="range" min="0" max="4" step="0.05"></div>
+<div class="row"><div class="lab"><label for="c_ev">Exposure</label><output id="o_ev" class="num"></output></div><input id="c_ev" type="range" min="-3" max="3" step="0.05"></div>
+<div class="line"><span>Background</span><input id="c_bg" class="bgsw" type="color" aria-label="Background colour"></div>
+<h3>Camera</h3>
+<div class="btns"><button id="camDef">Hero view</button><button id="camWide">Full tube</button><button id="camBl">Shot_07</button></div>
+<div class="row"><div class="lab"><label for="c_focal">Focal length</label><output id="o_focal" class="num"></output></div><input id="c_focal" type="range" min="35" max="300" step="1"></div>
+<div class="row"><div class="lab"><label for="c_fstop">Aperture</label><output id="o_fstop" class="num"></output></div><input id="c_fstop" type="range" min="1.4" max="22" step="0.1"></div>
+<h3>Render</h3>
+<div class="row"><div class="lab"><label for="c_scale">Resolution</label><output id="o_scale" class="num"></output></div><input id="c_scale" type="range" min="0.25" max="1" step="0.05"></div>
+<div class="line"><span>Denoise</span><input id="c_den" class="tog" type="checkbox" aria-label="Denoise"></div>
 </aside>
 
-<div class="tl">
-<button id="play" aria-label="Пуск">▶</button>
-<div id="fr" class="num">001<small> / 170</small></div>
-<div class="track"><input id="scrub" type="range" min="1" max="170" step="0.01" value="1" aria-label="Кадр"></div>
-<div class="tlr"><label class="col" style="margin:0;gap:6px">Петля<input id="loop" type="checkbox" checked></label><button id="hidep">Панель</button></div>
+<style>
+.tl{position:fixed;left:16px;right:16px;bottom:16px;height:72px;z-index:6;display:grid;grid-template-columns:auto auto 1fr auto;align-items:center;gap:16px;padding:0 18px;border-radius:24px}
+#play{width:46px;height:46px;min-height:0;padding:0;border-radius:50%;display:grid;place-items:center;background:linear-gradient(180deg,var(--amber),var(--amber2));border:0;color:#1a1208;box-shadow:inset 0 1px 0 rgba(255,255,255,.4),0 4px 14px rgba(255,122,60,.35)}
+#play svg{width:16px;height:16px;fill:currentColor}
+#fr{font-size:20px;width:96px}#fr small{font-size:12px;color:var(--dim)}
+.track{position:relative}
+#scrub{height:30px}
+#scrub::-webkit-slider-runnable-track{height:10px}
+#scrub::-webkit-slider-thumb{width:26px;height:26px;margin-top:-8px}
+#scrub::-moz-range-track,#scrub::-moz-range-progress{height:10px}
+#scrub::-moz-range-thumb{width:26px;height:26px}
+.tlr{display:flex;gap:10px;align-items:center;color:var(--dim)}
+@media(max-width:720px){#panel{left:12px;right:12px;width:auto;top:auto;bottom:100px;max-height:46vh}.tl{left:12px;right:12px;bottom:12px;grid-template-columns:auto auto 1fr;gap:12px}.tlr{display:none}#fr{width:auto;font-size:16px}#load{bottom:auto;top:76px}}
+</style>
+<div class="tl glass">
+<button id="play" aria-label="Play"><svg viewBox="0 0 16 16"><path d="M4 2.5v11l9.5-5.5z"/></svg></button>
+<div id="fr" class="num">106<small> / 170</small></div>
+<div class="track"><input id="scrub" type="range" min="1" max="170" step="0.01" value="106" aria-label="Frame"></div>
+<div class="tlr"><span>Loop</span><input id="loop" class="tog" type="checkbox" checked aria-label="Loop"><button id="hidep">Panel</button></div>
 </div>
 
 <script type="importmap">
@@ -95,12 +127,17 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { WebGLPathTracer, PhysicalCamera } from 'three-gpu-pathtracer';
 {
 const $=id=>document.getElementById(id);
-const DEF={rot:0,env:1,ev:0,bg:'#2a2c30',focal:135,fstop:22,scale:.85,den:true};
+// defaults taken from Artur's saved view
+const DEF={rot:116,env:.8,ev:0,bg:'#1b1c1d',focal:200,fstop:10.8,scale:.85,den:true,frame:106,colour:'Beige'};
+const CAM={"pos": [-0.18655, -0.49569, 0.56074], "target": [-0.08832, 0.07, 0.00365], "focus": [-0.109, 0.012, 0.0]};
 const P={...DEF};
+// paint colours from the Tube Label node group (linear RGB)
+const COLOURS={Beige:[.541,.4762,.337],Olive:[.117,.1878,.0319],Coral:[.8227,.1925,.0698],Slate:[.3918,.5224,.5696]};
+const INK=.012;
 
-/* загрузка */
+/* loading */
 const prog={};
-function showProg(){let g=0,t=0;for(const k in prog){g+=prog[k][0];t+=prog[k][1]}$('lbar').style.width=(t?Math.min(g/t,1)*100:0)+'%';$('lmsg').textContent=(g/1048576).toFixed(1)+' / '+(t/1048576).toFixed(1)+' МБ';}
+function showProg(){let g=0,t=0;for(const k in prog){g+=prog[k][0];t+=prog[k][1]}$('lbar').style.width=(t?Math.min(g/t,1)*100:0)+'%';$('lmsg').textContent=(g/1048576).toFixed(1)+' / '+(t/1048576).toFixed(1)+' MB';}
 async function fetchB64(url,est,gz){
   const r=await fetch(url); if(!r.ok) throw new Error(url+' '+r.status);
   const total=+r.headers.get('content-length')||est; const rd=r.body.getReader(); const parts=[]; let got=0;
@@ -114,8 +151,9 @@ async function fetchB64(url,est,gz){
   return buf.buffer;
 }
 const tl=new THREE.TextureLoader(), tex=u=>tl.loadAsync(u);
+const loadImg=u=>new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=rej;i.src=u;});
 
-/* рендерер, сцена, камера */
+/* renderer, scene, camera */
 const canvas=$('view');
 const renderer=new THREE.WebGLRenderer({canvas,antialias:true,preserveDrawingBuffer:true,powerPreference:'high-performance'});
 renderer.setPixelRatio(Math.min(devicePixelRatio,2)); renderer.setSize(innerWidth,innerHeight,false);
@@ -124,11 +162,11 @@ const scene=new THREE.Scene(); scene.background=new THREE.Color(P.bg);
 const camera=new PhysicalCamera(30,innerWidth/innerHeight,0.01,50); camera.filmGauge=36;
 const controls=new OrbitControls(camera,canvas); controls.enableDamping=true; controls.dampingFactor=.12;
 
-const [meta,tubeBuf,partsBuf,envBuf,tLab,tLabR,tCap,tCapR,tCapN]=await Promise.all([
+const [meta,tubeBuf,partsBuf,envBuf,maskImg,tLabR,tCap,tCapR,tCapN]=await Promise.all([
   fetch('data/meta.json').then(r=>r.json()),
   fetchB64('data/tube.b64.txt',8.3e6,true), fetchB64('data/parts.b64.txt',4.1e6,true), fetchB64('data/env.b64.txt',2.2e6,false),
-  tex('data/label_basecolor.jpg'),tex('data/label_roughness.jpg'),tex('data/cap_basecolor.jpg'),tex('data/cap_roughness.jpg'),tex('data/cap_normal.png')
-]).catch(e=>{$('lmsg').textContent='Ошибка: '+e.message;throw e;});
+  loadImg('data/label_paint_mask.png'),tex('data/label_roughness.jpg'),tex('data/cap_basecolor.jpg'),tex('data/cap_roughness.jpg'),tex('data/cap_normal.png')
+]).catch(e=>{$('lmsg').textContent='Error: '+e.message;throw e;});
 
 /* HDR */
 const hd=new HDRLoader().parse(envBuf);
@@ -168,14 +206,31 @@ function setTubeFrame(fr){
   for(const g of [paintGeo,crimpGeo]){g.computeBoundingBox();g.computeBoundingSphere();}
 }
 
-/* материалы */
-tLab.colorSpace=THREE.SRGBColorSpace; tCap.colorSpace=THREE.SRGBColorSpace;
+
+/* label colour: paint = mix(ink, colour, mask) */
+const MW=maskImg.width,MH=maskImg.height;
+const mc=document.createElement('canvas'); mc.width=MW; mc.height=MH;
+const mctx=mc.getContext('2d',{willReadFrequently:true}); mctx.drawImage(maskImg,0,0);
+const mask=mctx.getImageData(0,0,MW,MH).data;
+const labCanvas=document.createElement('canvas'); labCanvas.width=MW; labCanvas.height=MH;
+const lctx=labCanvas.getContext('2d'); const labData=lctx.createImageData(MW,MH);
+const toS=v=>{v=Math.min(Math.max(v,0),1);return Math.round(255*(v<=.0031308?v*12.92:1.055*Math.pow(v,1/2.4)-.055));};
+const tLab=new THREE.CanvasTexture(labCanvas); tLab.colorSpace=THREE.SRGBColorSpace; tLab.anisotropy=8;
+function paintLabel(lin){
+  const lut=[0,1,2].map(c=>{const a=new Uint8Array(256);for(let i=0;i<256;i++)a[i]=toS(INK+(lin[c]-INK)*i/255);return a;});
+  const d=labData.data;
+  for(let i=0;i<d.length;i+=4){const w=mask[i];d[i]=lut[0][w];d[i+1]=lut[1][w];d[i+2]=lut[2][w];d[i+3]=255;}
+  lctx.putImageData(labData,0,0); tLab.needsUpdate=true;
+}
+
+/* materials */
+tCap.colorSpace=THREE.SRGBColorSpace;
 for(const t of [tCap,tCapR,tCapN]){t.wrapS=t.wrapT=THREE.RepeatWrapping; t.repeat.set(3,3);}
-for(const t of [tLab,tLabR,tCap,tCapR,tCapN]) t.anisotropy=8;
+for(const t of [tLabR,tCap,tCapR,tCapN]) t.anisotropy=8;
 const matPaint=new THREE.MeshPhysicalMaterial({map:tLab,roughnessMap:tLabR,roughness:1,clearcoat:.25,clearcoatRoughness:.25,side:THREE.DoubleSide});
 const matAlu=new THREE.MeshPhysicalMaterial({color:new THREE.Color().setRGB(.64,.64,.64),metalness:1,roughness:.2,side:THREE.DoubleSide});
 const matCap=new THREE.MeshPhysicalMaterial({map:tCap,roughnessMap:tCapR,roughness:1,normalMap:tCapN,normalScale:new THREE.Vector2(.2,.2)});
-setTubeFrame(1);
+setTubeFrame(P.frame);
 scene.add(new THREE.Mesh(paintGeo,matPaint),new THREE.Mesh(crimpGeo,matAlu));
 {let o=0; for(const p of meta.parts){const g=new THREE.BufferGeometry(), cut=(n,C)=>{const a=new C(partsBuf.slice(o,o+n*C.BYTES_PER_ELEMENT)); o+=n*C.BYTES_PER_ELEMENT; return a;};
   g.setAttribute('position',new THREE.BufferAttribute(cut(p.V*3,Float32Array),3));
@@ -222,32 +277,36 @@ void main(){vec3 c=AgXToneMapping(texture2D(map,vUv).rgb*exposure);gl_FragColor=
 const quad=new FullScreenQuad(null);
 const pass=(m,t)=>{quad.material=m;renderer.setRenderTarget(t);quad.render(renderer);};
 
-/* камера */
+/* camera */
 const focusPoint=new THREE.Vector3();
 function updCam(){camera.setFocalLength(P.focal); camera.fStop=P.fstop>=22?1e6:P.fstop; camera.focusDistance=camera.position.distanceTo(focusPoint); camera.updateProjectionMatrix();}
-function frameDefault(){P.focal=DEF.focal; syncAll(); camera.setFocalLength(P.focal);
+const V=a=>new THREE.Vector3(...a);
+function frameHero(){P.focal=DEF.focal;P.fstop=DEF.fstop;syncAll(); camera.position.copy(V(CAM.pos)); controls.target.copy(V(CAM.target)); focusPoint.copy(V(CAM.focus)); controls.update(); dirty.cam=true;}
+function frameWide(){P.focal=135;P.fstop=22;syncAll(); camera.setFocalLength(P.focal);
   const dist=(size.y*.62)/Math.tan(camera.fov*Math.PI/360);
   controls.target.copy(center); if(innerWidth>900) controls.target.x+=size.y*.18;
   camera.position.set(center.x+dist*.15,center.y+dist*.05,center.z+dist*.99); focusPoint.copy(center); controls.update(); dirty.cam=true;}
-function frameBlender(){P.focal=256; syncAll(); camera.position.set(-.10749,.11444,.67578); controls.target.set(-.10749,.11444,0); focusPoint.set(center.x,.11444,center.z); controls.update(); dirty.cam=true;}
+function frameBlender(){P.focal=256;P.fstop=22;syncAll(); camera.position.set(-.10749,.11444,.67578); controls.target.set(-.10749,.11444,0); focusPoint.set(center.x,.11444,center.z); controls.update(); dirty.cam=true;}
 
-/* состояние */
-const dirty={geo:false,cam:true,env:false};
+/* state */
+const dirty={geo:false,cam:true,env:false,mat:false};
 let lastInteract=0,ready=false,curScale=0;
 const poke=()=>{lastInteract=performance.now();};
 controls.addEventListener('change',()=>{dirty.cam=true;poke();});
 function fastGeo(){const r=pt._generator.generate(),m=pt._pathTracer.material,g=r.geometry;
   if(r.bvhChanged){m.bvh.updateFrom(r.bvh);m.attributesArray.updateFrom(g.attributes.normal,g.attributes.tangent,g.attributes.uv,g.attributes.color);} pt.reset();}
 
-/* таймлайн */
+/* timeline */
 const scrub=$('scrub'),frEl=$('fr'),playBtn=$('play'),loopEl=$('loop');
-let frame=1,playing=false,lastT=0;
-function setFrame(f){frame=f; setTubeFrame(f); dirty.geo=true; poke(); scrub.value=f; frEl.firstChild.textContent=String(Math.round(f)).padStart(3,'0');}
+let frame=P.frame,playing=false,lastT=0;
+const fill=el=>el.style.setProperty('--p',((el.value-el.min)/(el.max-el.min)*100)+'%');
+function setFrame(f){frame=f; setTubeFrame(f); dirty.geo=true; poke(); scrub.value=f; fill(scrub); frEl.firstChild.textContent=String(Math.round(f)).padStart(3,'0');}
 scrub.addEventListener('input',()=>setFrame(+scrub.value));
-function setPlaying(v){playing=v; playBtn.textContent=v?'❚❚':'▶'; playBtn.setAttribute('aria-label',v?'Пауза':'Пуск'); if(v&&frame>=SRC) setFrame(1);}
+const ICON_PLAY='<svg viewBox="0 0 16 16"><path d="M4 2.5v11l9.5-5.5z"/></svg>', ICON_PAUSE='<svg viewBox="0 0 16 16"><path d="M3.5 2.5h3v11h-3zM9.5 2.5h3v11h-3z"/></svg>';
+function setPlaying(v){playing=v; playBtn.innerHTML=v?ICON_PAUSE:ICON_PLAY; playBtn.setAttribute('aria-label',v?'Pause':'Play'); if(v&&frame>=SRC) setFrame(1);}
 playBtn.onclick=()=>setPlaying(!playing);
 $('hidep').onclick=()=>$('panel').classList.toggle('hide');
-addEventListener('keydown',e=>{if(e.code==='Space'){e.preventDefault();setPlaying(!playing)}
+addEventListener('keydown',e=>{if(e.target.type==='color')return; if(e.code==='Space'){e.preventDefault();setPlaying(!playing)}
   else if(e.key==='ArrowLeft'&&e.target.type!=='range')setFrame(Math.max(1,Math.round(frame)-1));
   else if(e.key==='ArrowRight'&&e.target.type!=='range')setFrame(Math.min(SRC,Math.round(frame)+1));
   else if(e.key==='h'||e.key==='H')$('panel').classList.toggle('hide');});
@@ -256,17 +315,30 @@ canvas.addEventListener('dblclick',e=>{const r=canvas.getBoundingClientRect();
   ray.setFromCamera(new THREE.Vector2((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1),camera);
   const h=ray.intersectObjects(scene.children,false)[0]; if(h){focusPoint.copy(h.point);dirty.cam=true;poke();}});
 
-/* панель */
-const fmt={rot:v=>v+'°',env:v=>v.toFixed(2),ev:v=>(v>0?'+':'')+v.toFixed(2)+' EV',focal:v=>v+' мм',fstop:v=>v>=22?'выкл':'f/'+v.toFixed(1),scale:v=>Math.round(v*100)+'%'};
-function syncAll(){for(const k in fmt){$('c_'+k).value=P[k];$('o_'+k).textContent=fmt[k](P[k]);} $('c_bg').value=P.bg; $('c_den').checked=P.den;}
-for(const k in fmt) $('c_'+k).addEventListener('input',e=>{P[k]=+e.target.value;$('o_'+k).textContent=fmt[k](P[k]);
+/* panel */
+const fmt={rot:v=>v+'°',env:v=>v.toFixed(2),ev:v=>(v>0?'+':'')+v.toFixed(2)+' EV',focal:v=>v+' mm',fstop:v=>v>=22?'off':'f/'+v.toFixed(1),scale:v=>Math.round(v*100)+'%'};
+function syncAll(){for(const k in fmt){const el=$('c_'+k); el.value=P[k]; fill(el); $('o_'+k).textContent=fmt[k](P[k]);} $('c_bg').value=P.bg; $('c_den').checked=P.den;}
+for(const k in fmt) $('c_'+k).addEventListener('input',e=>{P[k]=+e.target.value; fill(e.target); $('o_'+k).textContent=fmt[k](P[k]);
   if(k==='rot'||k==='env') dirty.env=true; if(k==='focal'||k==='fstop') dirty.cam=true; poke();});
 $('c_bg').addEventListener('input',e=>{P.bg=e.target.value;scene.background.set(P.bg);dirty.env=true;poke();});
 $('c_den').addEventListener('change',e=>{P.den=e.target.checked;});
-$('camDef').onclick=frameDefault; $('camBl').onclick=frameBlender;
-addEventListener('resize',()=>{renderer.setSize(innerWidth,innerHeight,false); sizeComposer();camera.aspect=innerWidth/innerHeight;dirty.cam=true;poke();});
+$('camDef').onclick=frameHero; $('camWide').onclick=frameWide; $('camBl').onclick=frameBlender;
+addEventListener('resize',()=>{renderer.setSize(innerWidth,innerHeight,false); sizeComposer(); camera.aspect=innerWidth/innerHeight;dirty.cam=true;poke();});
 
-/* цикл */
+/* colour swatches */
+const sw=$('sw');
+const linToHex=l=>'#'+l.map(v=>toS(v).toString(16).padStart(2,'0')).join('');
+const hexToLin=h=>[1,3,5].map(i=>{const v=parseInt(h.slice(i,i+2),16)/255;return v<=.04045?v/12.92:Math.pow((v+.055)/1.055,2.4);});
+sw.innerHTML=Object.entries(COLOURS).map(([n,c])=>`<button data-c="${n}" style="--c:${linToHex(c)}" aria-label="${n}" title="${n}"></button>`).join('')+
+  `<label title="Custom colour"><input id="c_custom" type="color" aria-label="Custom colour"></label>`;
+function setColour(name,lin){P.colour=name; paintLabel(lin); dirty.mat=true; poke();
+  sw.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.c===name)); sw.querySelector('label').classList.toggle('on',name==='Custom');
+  $('cname').textContent=name==='Custom'?'Custom '+linToHex(lin):name;}
+sw.addEventListener('click',e=>{const b=e.target.closest('button'); if(b) setColour(b.dataset.c,COLOURS[b.dataset.c]);});
+$('c_custom').value=linToHex(COLOURS.Olive);
+$('c_custom').addEventListener('input',e=>setColour('Custom',hexToLin(e.target.value)));
+
+/* loop */
 function applyEnv(){scene.environmentRotation.y=scene.backgroundRotation.y=P.rot*Math.PI/180; scene.environmentIntensity=P.env;}
 let spf=1, ptDirty=true;
 function tick(now){
@@ -279,11 +351,11 @@ function tick(now){
   renderer.toneMappingExposure=Math.pow(2,P.ev);
   if(dirty.env){dirty.env=false; applyEnv(); ptDirty=true;}
   if(dirty.cam){dirty.cam=false; updCam(); ptDirty=true;}
-  if(dirty.geo) ptDirty=true;
+  if(dirty.geo||dirty.mat) ptDirty=true;
   const moving=playing||now-lastInteract<120;
-  // path tracing работает только когда все стоит; в движении сразу сбрасывается
+  // path tracing runs only while everything is still; any change resets it
   if(ready&&!pt.isCompiling&&!moving){
-    if(ptDirty){ptDirty=false; if(dirty.geo){dirty.geo=false;fastGeo();} pt.updateCamera(); pt.updateEnvironment(); spf=1;}
+    if(ptDirty){ptDirty=false; if(dirty.geo){dirty.geo=false;fastGeo();} if(dirty.mat){dirty.mat=false;pt.updateMaterials();} pt.updateCamera(); pt.updateEnvironment(); spf=1;}
     if(curScale!==P.scale){curScale=P.scale; pt.renderScale=P.scale; pt.reset();}
     if(pt.samples<2048){ if(dt<20) spf=Math.min(spf+1,12); else if(dt>34) spf=Math.max(spf-1,1);
       for(let i=0;i<spf;i++) pt.renderSample(); }
@@ -298,15 +370,15 @@ function tick(now){
     denMat.uniforms.sigma.value=P.den?.35+3.6/Math.pow(Math.max(spp,1),.6):0;
     pass(denMat,rtDen); outMat.uniforms.exposure.value=Math.pow(2,P.ev); outMat.uniforms.opacity.value=a; pass(outMat,null);
   }
-  if(now-(tick.s||0)>250){tick.s=now; $('stats').textContent=!ready?'загрузка…':pt.isCompiling?'растр · компиляция path tracing…':spp?'path tracing · '+(spp|0)+' spp':'растр · в движении';}
+  if(now-(tick.s||0)>250){tick.s=now; $('stats').textContent=!ready?'loading…':pt.isCompiling?'preview · compiling path tracer…':spp?'path tracing · '+(spp|0)+' spp':'preview · moving';}
 }
-syncAll(); frameDefault(); applyEnv(); updCam();
+paintLabel(COLOURS[P.colour]); setColour(P.colour,COLOURS[P.colour]); dirty.mat=false;
+syncAll(); fill(scrub); frameHero(); applyEnv(); updCam();
 requestAnimationFrame(tick);
 $('load').classList.add('done');
 await new Promise(r=>setTimeout(r,30));
 pt.setScene(scene,camera); updCam(); pt.updateCamera();
-window.__app={pt,renderer,scene,camera};
-
+window.__app={pt,renderer,scene,camera,controls,center,size,focusPoint,P};
 ready=true;
 }
 </script>
