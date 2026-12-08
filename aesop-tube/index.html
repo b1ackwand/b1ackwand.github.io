@@ -4,111 +4,125 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Aesop Tube Path Tracer</title>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
-/* VOICE: quiet studio tool, product first
-   IDEA: frosted glass instrument panel floating over a dark product stage
-   PICTURE: the path-traced tube fills the screen; controls are glass layers over it
-   COLOUR and TYPE: near-black stage #141617, white glass, warm amber accent #ffa04d; IBM Plex Sans, Plex Mono for values
-   LAYOUT: full-bleed render, glass panel top right, glass timeline along the bottom */
-:root{color-scheme:dark;--bg:#141617;--ink:#eef1f4;--dim:rgba(235,240,245,.58);--glass:rgba(28,31,36,.42);--edge:rgba(255,255,255,.14);--hi:rgba(255,255,255,.22);--amber:#ffa04d;--amber2:#ff7a3c}
+/* VOICE: quiet studio tool; the product is the only loud thing
+   IDEA: thin frosted-glass instrument strips floating over a photo stage
+   PICTURE: the path-traced tube fills the screen; controls are small glass layers
+   COLOUR and TYPE: neutral greys and white only, no accent colour; IBM Plex Sans, Plex Mono for values
+   LAYOUT: full-bleed render, compact collapsible panel top right, slim timeline at the bottom */
+:root{color-scheme:dark;--bg:#141617;--ink:#eceef0;--dim:rgba(236,238,240,.55);--faint:rgba(255,255,255,.12);--glass:rgba(30,32,36,.38);--edge:rgba(255,255,255,.1);--fill:rgba(255,255,255,.78)}
 *{box-sizing:border-box;min-width:0}
-html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:13px/1.4 "IBM Plex Sans",system-ui,sans-serif;overflow:hidden;-webkit-font-smoothing:antialiased}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:12px/1.35 "IBM Plex Sans",system-ui,sans-serif;overflow:hidden;-webkit-font-smoothing:antialiased}
 .num{font-family:"IBM Plex Mono",ui-monospace,monospace;font-variant-numeric:tabular-nums}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
-.glass{background:linear-gradient(180deg,rgba(255,255,255,.09),rgba(255,255,255,.03)) ,var(--glass);backdrop-filter:blur(28px) saturate(1.7);-webkit-backdrop-filter:blur(28px) saturate(1.7);border:1px solid var(--edge);box-shadow:inset 0 1px 0 var(--hi),0 20px 50px rgba(0,0,0,.35)}
+.glass{background:linear-gradient(180deg,rgba(255,255,255,.07),rgba(255,255,255,.02)),var(--glass);backdrop-filter:blur(24px) saturate(1.5);-webkit-backdrop-filter:blur(24px) saturate(1.5);border:1px solid var(--edge);box-shadow:inset 0 1px 0 rgba(255,255,255,.12),0 10px 30px rgba(0,0,0,.25)}
 </style>
 </head>
 <body>
 <style>
 #view{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
-.top{position:fixed;left:24px;top:20px;z-index:5;pointer-events:none}
-.top b{display:block;font-size:20px;font-weight:600;letter-spacing:-.01em}
-#stats{margin-top:4px;color:var(--dim);font-size:12px}
-#load{position:fixed;left:24px;bottom:104px;z-index:7;width:220px;color:var(--dim);font-size:12px}
+.top{position:fixed;left:18px;top:14px;z-index:5;pointer-events:none}
+.top b{display:block;font-size:14px;font-weight:600}
+#stats{margin-top:2px;color:var(--dim);font-size:11px}
+#load{position:fixed;left:18px;bottom:64px;z-index:7;width:180px;color:var(--dim);font-size:11px}
 #load.done{display:none}
-.bar{height:4px;border-radius:4px;background:rgba(255,255,255,.1);margin-top:8px;overflow:hidden}.bar i{display:block;height:100%;width:0;border-radius:4px;background:linear-gradient(90deg,var(--amber),var(--amber2))}
+.bar{height:2px;border-radius:2px;background:var(--faint);margin-top:6px;overflow:hidden}.bar i{display:block;height:100%;width:0;background:var(--fill)}
 </style>
 <canvas id="view"></canvas>
 <div class="top"><b>Aesop · Geranium Leaf</b><div id="stats" class="num">loading…</div></div>
 <div id="load"><span id="lmsg" class="num">0 MB</span><div class="bar"><i id="lbar"></i></div></div>
 
 <style>
-#panel{position:fixed;top:16px;right:16px;width:292px;max-height:calc(100% - 132px);overflow-y:auto;scrollbar-width:none;z-index:6;border-radius:22px;padding:8px 18px 16px}
+#panel{position:fixed;top:12px;right:12px;width:236px;max-height:calc(100% - 72px);overflow-y:auto;scrollbar-width:none;z-index:6;border-radius:14px;padding:2px 12px}
 #panel::-webkit-scrollbar{display:none}
 #panel.hide{display:none}
-h3{font-size:11px;font-weight:600;color:var(--dim);margin:14px 0 4px;text-transform:none}
-.row{margin:12px 0 4px}
-.lab{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px}
-.lab label{color:var(--ink);font-weight:500}
-.lab output{font-size:11.5px;color:var(--dim);background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.08);padding:1px 8px;border-radius:999px}
-input[type=range]{--p:50%;-webkit-appearance:none;appearance:none;width:100%;height:24px;background:transparent;margin:0;cursor:pointer;touch-action:pan-y}
-input[type=range]::-webkit-slider-runnable-track{height:8px;border-radius:8px;background:linear-gradient(90deg,var(--amber) 0,var(--amber2) var(--p),rgba(255,255,255,.1) var(--p));box-shadow:inset 0 1px 2px rgba(0,0,0,.45),0 1px 0 rgba(255,255,255,.06)}
-input[type=range]::-moz-range-track{height:8px;border-radius:8px;background:rgba(255,255,255,.1);box-shadow:inset 0 1px 2px rgba(0,0,0,.45)}
-input[type=range]::-moz-range-progress{height:8px;border-radius:8px;background:linear-gradient(90deg,var(--amber),var(--amber2))}
-input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;height:22px;margin-top:-7px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff,#e4e8ee 55%,#b9c0c9);box-shadow:0 3px 8px rgba(0,0,0,.45),0 0 0 4px rgba(255,255,255,.08),inset 0 -1px 2px rgba(0,0,0,.2);transition:transform .15s,box-shadow .15s}
-input[type=range]::-moz-range-thumb{width:22px;height:22px;border:0;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff,#e4e8ee 55%,#b9c0c9);box-shadow:0 3px 8px rgba(0,0,0,.45),0 0 0 4px rgba(255,255,255,.08)}
-input[type=range]:hover::-webkit-slider-thumb{box-shadow:0 3px 10px rgba(0,0,0,.5),0 0 0 6px rgba(255,160,77,.18)}
-input[type=range]:active::-webkit-slider-thumb{transform:scale(1.15)}
+details{border-bottom:1px solid rgba(255,255,255,.06)}
+details:last-child{border-bottom:0}
+summary{list-style:none;cursor:pointer;display:flex;justify-content:space-between;align-items:center;padding:9px 0;font-weight:600;font-size:12px}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"";width:6px;height:6px;border-right:1.5px solid var(--dim);border-bottom:1.5px solid var(--dim);transform:rotate(-45deg);transition:transform .2s;margin-right:2px}
+details[open] summary::after{transform:rotate(45deg)}
+summary:focus-visible{outline:1px solid var(--fill);outline-offset:2px;border-radius:4px}
+.sec{padding:0 0 10px}
+.row{margin:6px 0 2px}
+.lab{display:flex;justify-content:space-between;align-items:baseline}
+.lab label,.ln span{color:var(--dim)}
+.lab output{font-size:10.5px;color:var(--ink)}
+input[type=range]{--p:50%;-webkit-appearance:none;appearance:none;width:100%;height:16px;background:transparent;margin:0;cursor:pointer;touch-action:pan-y}
+input[type=range]::-webkit-slider-runnable-track{height:3px;border-radius:3px;background:linear-gradient(90deg,var(--fill) var(--p),var(--faint) var(--p))}
+input[type=range]::-moz-range-track{height:3px;border-radius:3px;background:var(--faint)}
+input[type=range]::-moz-range-progress{height:3px;border-radius:3px;background:var(--fill)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:12px;height:12px;margin-top:-4.5px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff,#dfe3e8);box-shadow:0 1px 4px rgba(0,0,0,.5);transition:transform .12s}
+input[type=range]::-moz-range-thumb{width:12px;height:12px;border:0;border-radius:50%;background:#f2f4f6;box-shadow:0 1px 4px rgba(0,0,0,.5)}
+input[type=range]:active::-webkit-slider-thumb{transform:scale(1.25)}
 input[type=range]:focus-visible{outline:none}
-input[type=range]:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 3px var(--amber),0 3px 8px rgba(0,0,0,.45)}
-.sw{display:flex;gap:10px;flex-wrap:wrap;margin:8px 0 2px;align-items:center}
-.sw button{width:30px;height:30px;min-height:0;padding:0;border-radius:50%;border:1px solid rgba(255,255,255,.25);background:var(--c);box-shadow:inset 0 2px 4px rgba(255,255,255,.25),inset 0 -3px 6px rgba(0,0,0,.25),0 2px 6px rgba(0,0,0,.35);transition:transform .15s}
-.sw button:hover{transform:scale(1.08)}
-.sw button.on{outline:2px solid var(--amber);outline-offset:3px}
-.sw label{position:relative;width:30px;height:30px;border-radius:50%;overflow:hidden;border:1px dashed rgba(255,255,255,.4);cursor:pointer;background:conic-gradient(#ff6b6b,#ffd166,#5ee6a0,#4cc9f0,#b388ff,#ff6b6b)}
-.sw label.on{outline:2px solid var(--amber);outline-offset:3px}
+input[type=range]:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 2px rgba(255,255,255,.5)}
+.seg{display:flex;gap:2px;padding:2px;margin:4px 0 6px;border-radius:8px;background:rgba(0,0,0,.25);box-shadow:inset 0 1px 2px rgba(0,0,0,.3)}
+.seg button{flex:1;min-height:22px;padding:2px 4px;border:0;border-radius:6px;background:none;color:var(--dim);font-size:11px;box-shadow:none}
+.seg button.on{background:rgba(255,255,255,.14);color:var(--ink);box-shadow:inset 0 1px 0 rgba(255,255,255,.12)}
+.sw{display:flex;gap:7px;flex-wrap:wrap;align-items:center;margin:4px 0}
+.sw button{width:20px;height:20px;min-height:0;padding:0;border-radius:50%;border:1px solid rgba(255,255,255,.22);background:var(--c);box-shadow:inset 0 1px 2px rgba(255,255,255,.25),inset 0 -2px 3px rgba(0,0,0,.25)}
+.sw button.on,.sw label.on{outline:1.5px solid var(--fill);outline-offset:2px}
+.sw label{position:relative;width:20px;height:20px;border-radius:50%;overflow:hidden;cursor:pointer;border:1px solid rgba(255,255,255,.22);background:conic-gradient(#e86a5a,#e8c35a,#6ad49a,#5ab4e8,#a98be8,#e86a5a)}
 .sw input[type=color]{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%}
-#cname{color:var(--dim);font-size:12px;margin-top:4px}
-.line{display:flex;justify-content:space-between;align-items:center;margin:12px 0}
-.line span{font-weight:500}
-.tog{position:relative;width:44px;height:26px;-webkit-appearance:none;appearance:none;margin:0;border-radius:999px;background:rgba(255,255,255,.12);box-shadow:inset 0 1px 3px rgba(0,0,0,.5);cursor:pointer;transition:background .2s}
-.tog::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff,#d8dde4);box-shadow:0 2px 5px rgba(0,0,0,.4);transition:transform .2s}
-.tog:checked{background:linear-gradient(90deg,var(--amber),var(--amber2))}
-.tog:checked::after{transform:translateX(18px)}
-.bgsw{width:44px;height:26px;border-radius:999px;border:1px solid rgba(255,255,255,.2);padding:0;overflow:hidden;cursor:pointer;background:none}
-.bgsw::-webkit-color-swatch-wrapper{padding:0}.bgsw::-webkit-color-swatch{border:0;border-radius:999px}.bgsw::-moz-color-swatch{border:0;border-radius:999px}
-.btns{display:flex;gap:8px;margin:8px 0}
-button{font:inherit;font-weight:500;color:var(--ink);background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);border-radius:999px;padding:7px 14px;cursor:pointer;min-height:34px;box-shadow:inset 0 1px 0 rgba(255,255,255,.1);transition:background .15s,border-color .15s}
-button:hover{background:rgba(255,255,255,.12);border-color:rgba(255,160,77,.45)}
-button:focus-visible,.tog:focus-visible,.bgsw:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+.sub{color:var(--dim);font-size:11px;margin:8px 0 2px}
+.ln{display:flex;justify-content:space-between;align-items:center;margin:6px 0}
+.tog{position:relative;width:28px;height:16px;-webkit-appearance:none;appearance:none;margin:0;border-radius:999px;background:var(--faint);cursor:pointer;transition:background .2s}
+.tog::after{content:"";position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:#f2f4f6;box-shadow:0 1px 3px rgba(0,0,0,.4);transition:transform .2s}
+.tog:checked{background:rgba(255,255,255,.45)}
+.tog:checked::after{transform:translateX(12px)}
+.cp{width:20px;height:20px;border-radius:50%;border:1px solid rgba(255,255,255,.22);padding:0;overflow:hidden;cursor:pointer;background:none}
+.cp::-webkit-color-swatch-wrapper{padding:0}.cp::-webkit-color-swatch{border:0;border-radius:50%}.cp::-moz-color-swatch{border:0;border-radius:50%}
+.bgc{display:flex;gap:8px;align-items:center}
+.btns{display:flex;gap:6px;margin:4px 0 6px}
+button{font:inherit;color:var(--ink);background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);border-radius:8px;padding:3px 10px;cursor:pointer;min-height:24px}
+button:hover{background:rgba(255,255,255,.11)}
+button:focus-visible,.tog:focus-visible,.cp:focus-visible{outline:1px solid var(--fill);outline-offset:2px}
 </style>
 <aside id="panel" class="glass">
-<h3>Tube colour</h3>
-<div class="sw" id="sw"></div>
-<div id="cname"></div>
-<h3>Light</h3>
-<div class="row"><div class="lab"><label for="c_rot">HDR rotation</label><output id="o_rot" class="num"></output></div><input id="c_rot" type="range" min="-180" max="180" step="1"></div>
-<div class="row"><div class="lab"><label for="c_env">HDR intensity</label><output id="o_env" class="num"></output></div><input id="c_env" type="range" min="0" max="4" step="0.05"></div>
-<div class="row"><div class="lab"><label for="c_ev">Exposure</label><output id="o_ev" class="num"></output></div><input id="c_ev" type="range" min="-3" max="3" step="0.05"></div>
-<div class="line"><span>Background</span><input id="c_bg" class="bgsw" type="color" aria-label="Background colour"></div>
-<h3>Camera</h3>
-<div class="btns"><button id="camDef">Hero view</button><button id="camWide">Full tube</button><button id="camBl">Shot_07</button></div>
-<div class="row"><div class="lab"><label for="c_focal">Focal length</label><output id="o_focal" class="num"></output></div><input id="c_focal" type="range" min="35" max="300" step="1"></div>
-<div class="row"><div class="lab"><label for="c_fstop">Aperture</label><output id="o_fstop" class="num"></output></div><input id="c_fstop" type="range" min="1.4" max="22" step="0.1"></div>
-<h3>Render</h3>
-<div class="row"><div class="lab"><label for="c_scale">Resolution</label><output id="o_scale" class="num"></output></div><input id="c_scale" type="range" min="0.25" max="1" step="0.05"></div>
-<div class="line"><span>Denoise</span><input id="c_den" class="tog" type="checkbox" aria-label="Denoise"></div>
+<details id="d_light" open><summary>Light</summary><div class="sec">
+ <div class="seg" id="envSeg"></div>
+ <div class="row"><div class="lab"><label for="c_rot">Rotation</label><output id="o_rot" class="num"></output></div><input id="c_rot" type="range" min="-180" max="180" step="1"></div>
+ <div class="row"><div class="lab"><label for="c_env">Intensity</label><output id="o_env" class="num"></output></div><input id="c_env" type="range" min="0" max="4" step="0.05"></div>
+ <div class="row"><div class="lab"><label for="c_ev">Exposure</label><output id="o_ev" class="num"></output></div><input id="c_ev" type="range" min="-3" max="3" step="0.05"></div>
+</div></details>
+<details id="d_colour" open><summary>Colour</summary><div class="sec">
+ <div class="sub">Tube</div>
+ <div class="sw" id="sw"></div>
+ <div class="sub">Background</div>
+ <div class="seg" id="bgSeg"><button data-m="0">Solid</button><button data-m="1">Linear</button><button data-m="2">Radial</button></div>
+ <div class="ln"><span id="bgLab">Colour</span><span class="bgc"><input id="c_bgA" class="cp" type="color" aria-label="Background colour 1"><input id="c_bgB" class="cp" type="color" aria-label="Background colour 2"></span></div>
+</div></details>
+<details id="d_camera"><summary>Camera</summary><div class="sec">
+ <div class="btns"><button id="camDef">Hero view</button><button id="camWide">Full tube</button></div>
+ <div class="row"><div class="lab"><label for="c_focal">Focal length</label><output id="o_focal" class="num"></output></div><input id="c_focal" type="range" min="35" max="300" step="1"></div>
+ <div class="row"><div class="lab"><label for="c_fstop">Aperture</label><output id="o_fstop" class="num"></output></div><input id="c_fstop" type="range" min="1.4" max="22" step="0.1"></div>
+</div></details>
+<details id="d_render"><summary>Resolution &amp; denoise</summary><div class="sec">
+ <div class="row"><div class="lab"><label for="c_scale">Resolution</label><output id="o_scale" class="num"></output></div><input id="c_scale" type="range" min="0.25" max="1" step="0.05"></div>
+ <div class="ln"><span>Denoise</span><input id="c_den" class="tog" type="checkbox" aria-label="Denoise"></div>
+</div></details>
+<details id="d_fx"><summary>Effects</summary><div class="sec">
+ <div class="row"><div class="lab"><label for="c_glow">Glow</label><output id="o_glow" class="num"></output></div><input id="c_glow" type="range" min="0" max="1" step="0.01"></div>
+ <div class="row"><div class="lab"><label for="c_gthr">Glow threshold</label><output id="o_gthr" class="num"></output></div><input id="c_gthr" type="range" min="0.3" max="0.95" step="0.01"></div>
+ <div class="row"><div class="lab"><label for="c_grain">Grain</label><output id="o_grain" class="num"></output></div><input id="c_grain" type="range" min="0" max="1" step="0.01"></div>
+</div></details>
 </aside>
 
 <style>
-.tl{position:fixed;left:16px;right:16px;bottom:16px;height:72px;z-index:6;display:grid;grid-template-columns:auto auto 1fr auto;align-items:center;gap:16px;padding:0 18px;border-radius:24px}
-#play{width:46px;height:46px;min-height:0;padding:0;border-radius:50%;display:grid;place-items:center;background:linear-gradient(180deg,var(--amber),var(--amber2));border:0;color:#1a1208;box-shadow:inset 0 1px 0 rgba(255,255,255,.4),0 4px 14px rgba(255,122,60,.35)}
-#play svg{width:16px;height:16px;fill:currentColor}
-#fr{font-size:20px;width:96px}#fr small{font-size:12px;color:var(--dim)}
-.track{position:relative}
-#scrub{height:30px}
-#scrub::-webkit-slider-runnable-track{height:10px}
-#scrub::-webkit-slider-thumb{width:26px;height:26px;margin-top:-8px}
-#scrub::-moz-range-track,#scrub::-moz-range-progress{height:10px}
-#scrub::-moz-range-thumb{width:26px;height:26px}
-.tlr{display:flex;gap:10px;align-items:center;color:var(--dim)}
-@media(max-width:720px){#panel{left:12px;right:12px;width:auto;top:auto;bottom:100px;max-height:46vh}.tl{left:12px;right:12px;bottom:12px;grid-template-columns:auto auto 1fr;gap:12px}.tlr{display:none}#fr{width:auto;font-size:16px}#load{bottom:auto;top:76px}}
+.tl{position:fixed;left:12px;right:12px;bottom:12px;height:40px;z-index:6;display:grid;grid-template-columns:auto auto 1fr auto;align-items:center;gap:12px;padding:0 10px;border-radius:14px}
+#play{width:26px;height:26px;min-height:0;padding:0;border-radius:50%;display:grid;place-items:center}
+#play svg{width:10px;height:10px;fill:currentColor}
+#fr{font-size:12px;width:66px}#fr small{color:var(--dim)}
+.tlr{display:flex;gap:8px;align-items:center;color:var(--dim)}
+.tlr button{min-height:22px;padding:2px 8px}
+@media(max-width:720px){#panel{left:10px;right:10px;width:auto;top:auto;bottom:60px;max-height:48vh}.tl{left:10px;right:10px;bottom:10px;grid-template-columns:auto auto 1fr auto}.tlr span,.tlr .tog{display:none}#load{bottom:auto;top:56px}}
 </style>
 <div class="tl glass">
 <button id="play" aria-label="Play"><svg viewBox="0 0 16 16"><path d="M4 2.5v11l9.5-5.5z"/></svg></button>
 <div id="fr" class="num">106<small> / 170</small></div>
-<div class="track"><input id="scrub" type="range" min="1" max="170" step="0.01" value="106" aria-label="Frame"></div>
+<input id="scrub" type="range" min="1" max="170" step="0.01" value="106" aria-label="Frame">
 <div class="tlr"><span>Loop</span><input id="loop" class="tog" type="checkbox" checked aria-label="Loop"><button id="hidep">Panel</button></div>
 </div>
 
@@ -127,13 +141,13 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { WebGLPathTracer, PhysicalCamera } from 'three-gpu-pathtracer';
 {
 const $=id=>document.getElementById(id);
-// defaults taken from Artur's saved view
-const DEF={rot:116,env:.8,ev:0,bg:'#1b1c1d',focal:200,fstop:10.8,scale:.85,den:true,frame:106,colour:'Beige'};
+const DEF={rot:116,env:.8,ev:0,light:'Studio',bgMode:0,bgA:'#141617',bgB:'#08090a',focal:200,fstop:10.8,scale:.85,den:true,frame:106,colour:'Beige',glow:.15,gthr:.7,grain:.12};
 const CAM={"pos": [-0.18655, -0.49569, 0.56074], "target": [-0.08832, 0.07, 0.00365], "focus": [-0.109, 0.012, 0.0]};
 const P={...DEF};
 // paint colours from the Tube Label node group (linear RGB)
 const COLOURS={Beige:[.541,.4762,.337],Olive:[.117,.1878,.0319],Coral:[.8227,.1925,.0698],Slate:[.3918,.5224,.5696]};
 const INK=.012;
+const LIGHTS=['Studio','Softbox','Strips','Natural'];
 
 /* loading */
 const prog={};
@@ -158,7 +172,7 @@ const canvas=$('view');
 const renderer=new THREE.WebGLRenderer({canvas,antialias:true,preserveDrawingBuffer:true,powerPreference:'high-performance'});
 renderer.setPixelRatio(Math.min(devicePixelRatio,2)); renderer.setSize(innerWidth,innerHeight,false);
 renderer.toneMapping=THREE.AgXToneMapping; renderer.autoClear=false;
-const scene=new THREE.Scene(); scene.background=new THREE.Color(P.bg);
+const scene=new THREE.Scene(); scene.background=null;
 const camera=new PhysicalCamera(30,innerWidth/innerHeight,0.01,50); camera.filmGauge=36;
 const controls=new OrbitControls(camera,canvas); controls.enableDamping=true; controls.dampingFactor=.12;
 
@@ -168,12 +182,35 @@ const [meta,tubeBuf,partsBuf,envBuf,maskImg,tLabR,tCap,tCapR,tCapN]=await Promis
   loadImg('data/label_paint_mask.png'),tex('data/label_roughness.jpg'),tex('data/cap_basecolor.jpg'),tex('data/cap_roughness.jpg'),tex('data/cap_normal.png')
 ]).catch(e=>{$('lmsg').textContent='Error: '+e.message;throw e;});
 
-/* HDR */
-const hd=new HDRLoader().parse(envBuf);
-const envTex=new THREE.DataTexture(hd.data,hd.width,hd.height,THREE.RGBAFormat,hd.type);
-envTex.colorSpace=THREE.LinearSRGBColorSpace; envTex.mapping=THREE.EquirectangularReflectionMapping;
-envTex.minFilter=envTex.magFilter=THREE.LinearFilter; envTex.flipY=true; envTex.generateMipmaps=false; envTex.needsUpdate=true;
-scene.environment=envTex;
+/* environments */
+function hdrTex(buf){const hd=new HDRLoader().parse(buf);
+  const t=new THREE.DataTexture(hd.data,hd.width,hd.height,THREE.RGBAFormat,hd.type);
+  t.colorSpace=THREE.LinearSRGBColorSpace; t.mapping=THREE.EquirectangularReflectionMapping;
+  t.minFilter=t.magFilter=THREE.LinearFilter; t.flipY=true; t.generateMipmaps=false; t.needsUpdate=true; return t;}
+const sm=(a,b,x)=>{const t=Math.min(Math.max((x-a)/(b-a),0),1);return t*t*(3-2*t);};
+// synthetic photo-studio environments: grey cyclorama plus softboxes
+function studioTex(kind){
+  const W=1024,H=512,d=new Float32Array(W*H*4),R=Math.PI/180;
+  const L=kind==='Softbox'
+   ?[[-40,22,24,18,7,6],[65,8,16,16,1.1,6],[0,72,40,14,2.2,10],[170,10,10,30,.6,6]]
+   :[[-118,4,3.5,42,9,2.5],[118,4,3.5,42,9,2.5],[0,14,30,18,.55,10],[0,80,30,10,.8,10]];
+  for(let j=0;j<H;j++){const v=(j+.5)/H, ph=(1-v)*Math.PI, y=Math.cos(ph), s=Math.sin(ph), el=Math.asin(y);
+    for(let i=0;i<W;i++){const u=(i+.5)/W, th=(u-.5)*2*Math.PI, x=s*Math.cos(th), z=s*Math.sin(th), az=Math.atan2(x,z);
+      // cyclorama: darker floor, soft grey horizon, dim ceiling
+      let g=y<0?.035+.05*sm(-.5,0,y):.06-.03*sm(0,.8,y), r=g, b=g*1.03;
+      for(const [la,le,hw,hh,I,soft] of L){let dy=Math.abs(az-la*R); if(dy>Math.PI)dy=2*Math.PI-dy; dy*=Math.max(Math.cos(el),.05);
+        const de=Math.abs(el-le*R), m=(1-sm(hw*R,(hw+soft)*R,dy))*(1-sm(hh*R,(hh+soft)*R,de));
+        if(m>0){const hot=1+.25*(1-Math.min(dy/(hw*R),1))*(1-Math.min(de/(hh*R),1)); r+=I*m*hot; g+=I*m*hot; b+=I*m*hot*1.02;}}
+      const o=(j*W+i)*4; d[o]=r;d[o+1]=g;d[o+2]=b;d[o+3]=1;}}
+  const t=new THREE.DataTexture(d,W,H,THREE.RGBAFormat,THREE.FloatType);
+  t.mapping=THREE.EquirectangularReflectionMapping; t.minFilter=t.magFilter=THREE.LinearFilter; t.needsUpdate=true; return t;}
+const envs={Studio:hdrTex(envBuf)};
+async function getEnv(name){
+  if(envs[name]) return envs[name];
+  if(name==='Natural') envs[name]=hdrTex(await fetchB64('data/env_warehouse.b64.txt',2.2e6,false));
+  else envs[name]=studioTex(name);
+  return envs[name];}
+scene.environment=envs.Studio;
 
 /* тюбик: кадры смятия */
 const M=meta.tube,F=M.frames,STEP=M.step,SRC=M.srcFrames,N=M.N,R=M.R,T=M.T;
@@ -241,15 +278,18 @@ scene.add(new THREE.Mesh(paintGeo,matPaint),new THREE.Mesh(crimpGeo,matAlu));
   scene.add(new THREE.Mesh(g,p.name==='tube_nozzle'?matAlu:matCap));}}
 const box=new THREE.Box3().setFromObject(scene), center=box.getCenter(new THREE.Vector3()), size=box.getSize(new THREE.Vector3());
 
-/* path tracer */
+/* path tracer: background is transparent, composited over our own gradient */
 const pt=new WebGLPathTracer(renderer);
 pt.renderToCanvas=false; pt.minSamples=0; pt.renderDelay=0; pt.fadeDuration=0;
 pt.tiles.set(1,1); pt.textureSize.set(2048,2048); pt.bounces=3; pt.filterGlossyFactor=.6;
+const BLACK=new THREE.Color(0,0,0);
+function ptEnv(){scene.background=BLACK; pt.updateEnvironment(); scene.background=null; pt._pathTracer.material.backgroundAlpha=0;}
+function ptScene(){scene.background=BLACK; pt.setScene(scene,camera); scene.background=null; pt._pathTracer.material.backgroundAlpha=0;}
 
-/* растр с AO: показывается во время движения, без шума */
+/* raster preview with AO, transparent background */
 const crt=new THREE.WebGLRenderTarget(1,1,{type:THREE.HalfFloatType,samples:4});
-const composer=new EffectComposer(renderer,crt);
-composer.addPass(new RenderPass(scene,camera));
+const composer=new EffectComposer(renderer,crt); composer.renderToScreen=false;
+composer.addPass(new RenderPass(scene,camera,null,new THREE.Color(0,0,0),0));
 const gtao=new GTAOPass(scene,camera,innerWidth,innerHeight);
 gtao.output=GTAOPass.OUTPUT.Default; gtao.blendIntensity=.9;
 gtao.updateGtaoMaterial({radius:.008,distanceExponent:1.5,thickness:.006,scale:1.2,samples:16,distanceFallOff:1});
@@ -258,24 +298,54 @@ composer.addPass(gtao); composer.addPass(new OutputPass());
 const sizeComposer=()=>{composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(innerWidth,innerHeight);};
 sizeComposer();
 
-/* пост: денойз и AgX */
+/* post */
 const VS='varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}';
-const rtDen=new THREE.WebGLRenderTarget(1,1,{type:THREE.HalfFloatType,depthBuffer:false});
-const denMat=new THREE.ShaderMaterial({uniforms:{map:{value:null},sigma:{value:1},res:{value:new THREE.Vector2()}},vertexShader:VS,depthTest:false,depthWrite:false,toneMapped:false,
-fragmentShader:`uniform sampler2D map;uniform float sigma;uniform vec2 res;varying vec2 vUv;const vec3 W=vec3(.2126,.7152,.0722);
-vec3 cmp(vec3 c){if(any(equal(floatBitsToUint(c)&uvec3(0x7f800000u),uvec3(0x7f800000u))))c=vec3(0.);c=clamp(c,0.,64.);return c/(1.+dot(c,W));}vec3 unc(vec3 c){return c/max(1.-dot(c,W),1e-3);}
-void main(){vec3 c0=cmp(texture2D(map,vUv).rgb);if(sigma<.35){gl_FragColor=vec4(unc(c0),1.);return;}
+const RT=(o={})=>new THREE.WebGLRenderTarget(1,1,{type:THREE.HalfFloatType,depthBuffer:false,...o});
+const rtDen=RT(), rtFin=RT(), rtQa=RT(), rtQb=RT();
+const SM=(u,f,extra={})=>new THREE.ShaderMaterial({uniforms:u,vertexShader:VS,fragmentShader:f,depthTest:false,depthWrite:false,toneMapped:false,...extra});
+const BAD='any(equal(floatBitsToUint(c)&uvec3(0x7f800000u),uvec3(0x7f800000u)))';
+const denMat=SM({map:{value:null},sigma:{value:1},res:{value:new THREE.Vector2()}},
+`uniform sampler2D map;uniform float sigma;uniform vec2 res;varying vec2 vUv;const vec3 W=vec3(.2126,.7152,.0722);
+vec3 cmp(vec3 c){if(${BAD})c=vec3(0.);c=clamp(c,0.,64.);return c/(1.+dot(c,W));}vec3 unc(vec3 c){return c/max(1.-dot(c,W),1e-3);}
+void main(){vec4 s=texture2D(map,vUv);vec3 c0=cmp(s.rgb);if(sigma<.35){gl_FragColor=vec4(unc(c0),s.a);return;}
 float rad=floor(1.8*sigma+.5),rq=rad*rad,is2=.5/(sigma*sigma),it2=.5/(.12*.12);vec3 acc=vec3(0.);float z=0.;
 for(float x=-rad;x<=rad;x++){float h=floor(sqrt(rq-x*x));for(float y=-h;y<=h;y++){vec2 d=vec2(x,y);vec3 w=cmp(texture2D(map,vUv+d/res).rgb);vec3 dc=w-c0;float f=exp(-dot(d,d)*is2-dot(dc,dc)*it2);z+=f;acc+=f*w;}}
-gl_FragColor=vec4(unc(acc/z),1.);}`});
-const outMat=new THREE.ShaderMaterial({uniforms:{map:{value:rtDen.texture},exposure:{value:1},opacity:{value:1},toneMappingExposure:{value:1}},vertexShader:VS,depthTest:false,depthWrite:false,toneMapped:false,transparent:true,
-fragmentShader:`#include <common>
+gl_FragColor=vec4(unc(acc/z),s.a);}`);
+// composite: background gradient + raster + path tracing, all in display space
+const compMat=SM({ras:{value:null},pt:{value:rtDen.texture},ptA:{value:0},exposure:{value:1},mode:{value:0},bgA:{value:new THREE.Vector3()},bgB:{value:new THREE.Vector3()},aspect:{value:1},toneMappingExposure:{value:1}},
+`#include <common>
 #include <tonemapping_pars_fragment>
-uniform sampler2D map;uniform float exposure,opacity;varying vec2 vUv;
+uniform sampler2D ras,pt;uniform float ptA,exposure,mode,aspect;uniform vec3 bgA,bgB;varying vec2 vUv;
 vec3 oetf(vec3 c){return mix(c*12.92,1.055*pow(c,vec3(1./2.4))-.055,step(.0031308,c));}
-void main(){vec3 c=AgXToneMapping(texture2D(map,vUv).rgb*exposure);gl_FragColor=vec4(oetf(clamp(c,0.,1.)),opacity);}`});
+float h12(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
+void main(){
+ vec3 bg=bgA;
+ if(mode>.5&&mode<1.5) bg=mix(bgB,bgA,smoothstep(0.,1.,vUv.y));
+ else if(mode>1.5){vec2 d=(vUv-vec2(.5,.55))*vec2(aspect,1.);bg=mix(bgB,bgA,smoothstep(0.,.95,length(d)/max(aspect,1.)*1.25));}
+ bg+=(h12(gl_FragCoord.xy)-.5)/255.;
+ vec3 col=bg;
+ if(ptA<1.){vec4 r=texture2D(ras,vUv);col=r.rgb+bg*(1.-r.a);}
+ if(ptA>0.){vec4 p=texture2D(pt,vUv);float a=clamp(p.a,0.,1.);vec3 c=a>1e-4?oetf(clamp(AgXToneMapping(p.rgb/a*exposure),0.,1.)):vec3(0.);
+  col=mix(col,c*a+bg*(1.-a),ptA);}
+ gl_FragColor=vec4(col,1.);}`);
+const brightMat=SM({map:{value:null},thr:{value:.7},px:{value:new THREE.Vector2()}},
+`uniform sampler2D map;uniform float thr;uniform vec2 px;varying vec2 vUv;
+void main(){vec3 c=(texture2D(map,vUv+px*vec2(-1,-1)).rgb+texture2D(map,vUv+px*vec2(1,-1)).rgb+texture2D(map,vUv+px*vec2(-1,1)).rgb+texture2D(map,vUv+px*vec2(1,1)).rgb)*.25;
+ float l=max(c.r,max(c.g,c.b));gl_FragColor=vec4(c*smoothstep(thr,1.,l),1.);}`);
+const blurMat=SM({map:{value:null},dir:{value:new THREE.Vector2()}},
+`uniform sampler2D map;uniform vec2 dir;varying vec2 vUv;
+void main(){vec3 c=texture2D(map,vUv).rgb*.2270;c+=(texture2D(map,vUv+dir*1.3846).rgb+texture2D(map,vUv-dir*1.3846).rgb)*.3162;
+ c+=(texture2D(map,vUv+dir*3.2308).rgb+texture2D(map,vUv-dir*3.2308).rgb)*.0703;gl_FragColor=vec4(c,1.);}`);
+const presMat=SM({map:{value:rtFin.texture},bloom:{value:rtQa.texture},glow:{value:0},grain:{value:0},seed:{value:0}},
+`uniform sampler2D map,bloom;uniform float glow,grain,seed;varying vec2 vUv;
+float h12(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
+void main(){vec3 c=texture2D(map,vUv).rgb;
+ if(glow>0.){vec3 b=texture2D(bloom,vUv).rgb*glow*2.;c=1.-(1.-c)*(1.-b);}
+ if(grain>0.){float y=dot(c,vec3(.2126,.7152,.0722));float n=h12(gl_FragCoord.xy+seed*517.)+h12(gl_FragCoord.xy*1.37+seed*311.)-1.;c+=n*grain*.09*(1.-y*.6);}
+ gl_FragColor=vec4(clamp(c,0.,1.),1.);}`);
 const quad=new FullScreenQuad(null);
 const pass=(m,t)=>{quad.material=m;renderer.setRenderTarget(t);quad.render(renderer);};
+const hexV=h=>new THREE.Vector3(parseInt(h.slice(1,3),16)/255,parseInt(h.slice(3,5),16)/255,parseInt(h.slice(5,7),16)/255);
 
 /* camera */
 const focusPoint=new THREE.Vector3();
@@ -284,9 +354,8 @@ const V=a=>new THREE.Vector3(...a);
 function frameHero(){P.focal=DEF.focal;P.fstop=DEF.fstop;syncAll(); camera.position.copy(V(CAM.pos)); controls.target.copy(V(CAM.target)); focusPoint.copy(V(CAM.focus)); controls.update(); dirty.cam=true;}
 function frameWide(){P.focal=135;P.fstop=22;syncAll(); camera.setFocalLength(P.focal);
   const dist=(size.y*.62)/Math.tan(camera.fov*Math.PI/360);
-  controls.target.copy(center); if(innerWidth>900) controls.target.x+=size.y*.18;
+  controls.target.copy(center); if(innerWidth>900) controls.target.x+=size.y*.12;
   camera.position.set(center.x+dist*.15,center.y+dist*.05,center.z+dist*.99); focusPoint.copy(center); controls.update(); dirty.cam=true;}
-function frameBlender(){P.focal=256;P.fstop=22;syncAll(); camera.position.set(-.10749,.11444,.67578); controls.target.set(-.10749,.11444,0); focusPoint.set(center.x,.11444,center.z); controls.update(); dirty.cam=true;}
 
 /* state */
 const dirty={geo:false,cam:true,env:false,mat:false};
@@ -306,7 +375,7 @@ const ICON_PLAY='<svg viewBox="0 0 16 16"><path d="M4 2.5v11l9.5-5.5z"/></svg>',
 function setPlaying(v){playing=v; playBtn.innerHTML=v?ICON_PAUSE:ICON_PLAY; playBtn.setAttribute('aria-label',v?'Pause':'Play'); if(v&&frame>=SRC) setFrame(1);}
 playBtn.onclick=()=>setPlaying(!playing);
 $('hidep').onclick=()=>$('panel').classList.toggle('hide');
-addEventListener('keydown',e=>{if(e.target.type==='color')return; if(e.code==='Space'){e.preventDefault();setPlaying(!playing)}
+addEventListener('keydown',e=>{if(e.target.type==='color')return; if(e.code==='Space'&&e.target.tagName!=='SUMMARY'&&e.target.tagName!=='BUTTON'){e.preventDefault();setPlaying(!playing)}
   else if(e.key==='ArrowLeft'&&e.target.type!=='range')setFrame(Math.max(1,Math.round(frame)-1));
   else if(e.key==='ArrowRight'&&e.target.type!=='range')setFrame(Math.min(SRC,Math.round(frame)+1));
   else if(e.key==='h'||e.key==='H')$('panel').classList.toggle('hide');});
@@ -316,31 +385,45 @@ canvas.addEventListener('dblclick',e=>{const r=canvas.getBoundingClientRect();
   const h=ray.intersectObjects(scene.children,false)[0]; if(h){focusPoint.copy(h.point);dirty.cam=true;poke();}});
 
 /* panel */
-const fmt={rot:v=>v+'°',env:v=>v.toFixed(2),ev:v=>(v>0?'+':'')+v.toFixed(2)+' EV',focal:v=>v+' mm',fstop:v=>v>=22?'off':'f/'+v.toFixed(1),scale:v=>Math.round(v*100)+'%'};
-function syncAll(){for(const k in fmt){const el=$('c_'+k); el.value=P[k]; fill(el); $('o_'+k).textContent=fmt[k](P[k]);} $('c_bg').value=P.bg; $('c_den').checked=P.den;}
+const fmt={rot:v=>v+'°',env:v=>v.toFixed(2),ev:v=>(v>0?'+':'')+v.toFixed(2)+' EV',focal:v=>v+' mm',fstop:v=>v>=22?'off':'f/'+v.toFixed(1),scale:v=>Math.round(v*100)+'%',
+  glow:v=>Math.round(v*100)+'%',gthr:v=>v.toFixed(2),grain:v=>Math.round(v*100)+'%'};
+function syncAll(){for(const k in fmt){const el=$('c_'+k); el.value=P[k]; fill(el); $('o_'+k).textContent=fmt[k](P[k]);}
+  $('c_bgA').value=P.bgA; $('c_bgB').value=P.bgB; $('c_den').checked=P.den; syncBg(); syncEnvSeg();}
 for(const k in fmt) $('c_'+k).addEventListener('input',e=>{P[k]=+e.target.value; fill(e.target); $('o_'+k).textContent=fmt[k](P[k]);
-  if(k==='rot'||k==='env') dirty.env=true; if(k==='focal'||k==='fstop') dirty.cam=true; poke();});
-$('c_bg').addEventListener('input',e=>{P.bg=e.target.value;scene.background.set(P.bg);dirty.env=true;poke();});
+  if(k==='rot'||k==='env') dirty.env=true; if(k==='focal'||k==='fstop') dirty.cam=true; if(k!=='glow'&&k!=='gthr'&&k!=='grain') poke();});
 $('c_den').addEventListener('change',e=>{P.den=e.target.checked;});
-$('camDef').onclick=frameHero; $('camWide').onclick=frameWide; $('camBl').onclick=frameBlender;
+$('camDef').onclick=frameHero; $('camWide').onclick=frameWide;
+// background
+function syncBg(){$('bgSeg').querySelectorAll('button').forEach(b=>b.classList.toggle('on',+b.dataset.m===P.bgMode));
+  $('c_bgB').style.display=P.bgMode?'':'none'; $('bgLab').textContent=['Colour','Top · bottom','Centre · edge'][P.bgMode];}
+$('bgSeg').addEventListener('click',e=>{const b=e.target.closest('button'); if(b){P.bgMode=+b.dataset.m; syncBg();}});
+$('c_bgA').addEventListener('input',e=>{P.bgA=e.target.value;});
+$('c_bgB').addEventListener('input',e=>{P.bgB=e.target.value;});
+// light presets
+const envSeg=$('envSeg'); envSeg.innerHTML=LIGHTS.map(n=>`<button data-l="${n}">${n}</button>`).join('');
+function syncEnvSeg(){envSeg.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.l===P.light));}
+envSeg.addEventListener('click',async e=>{const b=e.target.closest('button'); if(!b)return; P.light=b.dataset.l; syncEnvSeg();
+  $('stats').textContent='loading light…'; scene.environment=await getEnv(P.light); dirty.env=true; poke();});
+// sections remember their state
+for(const d of document.querySelectorAll('#panel details')){try{const s=localStorage.getItem('aesop_'+d.id); if(s!==null) d.open=s==='1';}catch(e){}
+  d.addEventListener('toggle',()=>{try{localStorage.setItem('aesop_'+d.id,d.open?'1':'0')}catch(e){}});}
 addEventListener('resize',()=>{renderer.setSize(innerWidth,innerHeight,false); sizeComposer(); camera.aspect=innerWidth/innerHeight;dirty.cam=true;poke();});
 
-/* colour swatches */
+/* tube colour swatches */
 const sw=$('sw');
 const linToHex=l=>'#'+l.map(v=>toS(v).toString(16).padStart(2,'0')).join('');
 const hexToLin=h=>[1,3,5].map(i=>{const v=parseInt(h.slice(i,i+2),16)/255;return v<=.04045?v/12.92:Math.pow((v+.055)/1.055,2.4);});
 sw.innerHTML=Object.entries(COLOURS).map(([n,c])=>`<button data-c="${n}" style="--c:${linToHex(c)}" aria-label="${n}" title="${n}"></button>`).join('')+
   `<label title="Custom colour"><input id="c_custom" type="color" aria-label="Custom colour"></label>`;
 function setColour(name,lin){P.colour=name; paintLabel(lin); dirty.mat=true; poke();
-  sw.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.c===name)); sw.querySelector('label').classList.toggle('on',name==='Custom');
-  $('cname').textContent=name==='Custom'?'Custom '+linToHex(lin):name;}
+  sw.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.c===name)); sw.querySelector('label').classList.toggle('on',name==='Custom');}
 sw.addEventListener('click',e=>{const b=e.target.closest('button'); if(b) setColour(b.dataset.c,COLOURS[b.dataset.c]);});
 $('c_custom').value=linToHex(COLOURS.Olive);
 $('c_custom').addEventListener('input',e=>setColour('Custom',hexToLin(e.target.value)));
 
 /* loop */
-function applyEnv(){scene.environmentRotation.y=scene.backgroundRotation.y=P.rot*Math.PI/180; scene.environmentIntensity=P.env;}
-let spf=1, ptDirty=true;
+function applyEnv(){scene.environmentRotation.y=P.rot*Math.PI/180; scene.environmentIntensity=P.env;}
+let spf=1, ptDirty=true, seed=0;
 function tick(now){
   requestAnimationFrame(tick);
   const dt=now-(lastT||now);
@@ -355,21 +438,32 @@ function tick(now){
   const moving=playing||now-lastInteract<120;
   // path tracing runs only while everything is still; any change resets it
   if(ready&&!pt.isCompiling&&!moving){
-    if(ptDirty){ptDirty=false; if(dirty.geo){dirty.geo=false;fastGeo();} if(dirty.mat){dirty.mat=false;pt.updateMaterials();} pt.updateCamera(); pt.updateEnvironment(); spf=1;}
+    if(ptDirty){ptDirty=false; if(dirty.geo){dirty.geo=false;fastGeo();} if(dirty.mat){dirty.mat=false;pt.updateMaterials();} pt.updateCamera(); ptEnv(); spf=1;}
     if(curScale!==P.scale){curScale=P.scale; pt.renderScale=P.scale; pt.reset();}
     if(pt.samples<2048){ if(dt<20) spf=Math.min(spf+1,12); else if(dt>34) spf=Math.max(spf-1,1);
       for(let i=0;i<spf;i++) pt.renderSample(); }
   } else if(ready&&pt.isCompiling) pt.renderSample();
   const spp=ready&&!ptDirty&&!pt.isCompiling?pt.samples:0;
   const a=Math.min(Math.max((spp-2)/12,0),1);
-  renderer.setRenderTarget(null); renderer.clear();
+  const W=renderer.domElement.width,H=renderer.domElement.height;
+  if(rtFin.width!==W||rtFin.height!==H){rtFin.setSize(W,H); rtQa.setSize(Math.max(1,W>>2),Math.max(1,H>>2)); rtQb.setSize(Math.max(1,W>>2),Math.max(1,H>>2));}
   if(a<1) composer.render();
+  const u=compMat.uniforms;
   if(a>0){
     const tg=pt.target,w=tg.width,h=tg.height; if(rtDen.width!==w||rtDen.height!==h) rtDen.setSize(w,h);
     denMat.uniforms.map.value=tg.texture; denMat.uniforms.res.value.set(w,h);
     denMat.uniforms.sigma.value=P.den?.35+3.6/Math.pow(Math.max(spp,1),.6):0;
-    pass(denMat,rtDen); outMat.uniforms.exposure.value=Math.pow(2,P.ev); outMat.uniforms.opacity.value=a; pass(outMat,null);
+    pass(denMat,rtDen);
   }
+  u.ras.value=composer.readBuffer.texture; u.ptA.value=a; u.exposure.value=Math.pow(2,P.ev); u.mode.value=P.bgMode;
+  u.bgA.value.copy(hexV(P.bgA)); u.bgB.value.copy(hexV(P.bgB)); u.aspect.value=W/H;
+  pass(compMat,rtFin);
+  if(P.glow>0){brightMat.uniforms.map.value=rtFin.texture; brightMat.uniforms.thr.value=P.gthr; brightMat.uniforms.px.value.set(1/W,1/H); pass(brightMat,rtQa);
+    for(const r of [1,2.5,5]){const qx=1/rtQa.width,qy=1/rtQa.height;
+      blurMat.uniforms.map.value=rtQa.texture; blurMat.uniforms.dir.value.set(qx*r,0); pass(blurMat,rtQb);
+      blurMat.uniforms.map.value=rtQb.texture; blurMat.uniforms.dir.value.set(0,qy*r); pass(blurMat,rtQa);}}
+  const pu=presMat.uniforms; pu.glow.value=P.glow; pu.grain.value=P.grain; pu.seed.value=(seed=(seed+1)%997);
+  renderer.setRenderTarget(null); pass(presMat,null);
   if(now-(tick.s||0)>250){tick.s=now; $('stats').textContent=!ready?'loading…':pt.isCompiling?'preview · compiling path tracer…':spp?'path tracing · '+(spp|0)+' spp':'preview · moving';}
 }
 paintLabel(COLOURS[P.colour]); setColour(P.colour,COLOURS[P.colour]); dirty.mat=false;
@@ -377,7 +471,7 @@ syncAll(); fill(scrub); frameHero(); applyEnv(); updCam();
 requestAnimationFrame(tick);
 $('load').classList.add('done');
 await new Promise(r=>setTimeout(r,30));
-pt.setScene(scene,camera); updCam(); pt.updateCamera();
+ptScene(); updCam(); pt.updateCamera();
 window.__app={pt,renderer,scene,camera,controls,center,size,focusPoint,P};
 ready=true;
 }
