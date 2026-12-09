@@ -27,9 +27,13 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:12px/1
 #stats{margin-top:2px;color:var(--dim);font-size:11px}
 #load{position:fixed;left:18px;bottom:64px;z-index:7;width:180px;color:var(--dim);font-size:11px}
 #load.done{display:none}
+#fring{position:fixed;width:44px;height:44px;margin:-22px 0 0 -22px;border:1.5px solid rgba(255,255,255,.85);border-radius:50%;pointer-events:none;z-index:4;opacity:0}
+#fring.go{animation:fr .7s ease-out}
+@keyframes fr{0%{opacity:1;transform:scale(1.6)}60%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(1)}}
 .bar{height:2px;border-radius:2px;background:var(--faint);margin-top:6px;overflow:hidden}.bar i{display:block;height:100%;width:0;background:var(--fill)}
 </style>
 <canvas id="view"></canvas>
+<div id="fring" aria-hidden="true"></div>
 <div class="top"><b>Aesop · Geranium Leaf</b><div id="stats" class="num">loading…</div></div>
 <div id="load"><span id="lmsg" class="num">0 MB</span><div class="bar"><i id="lbar"></i></div></div>
 
@@ -97,7 +101,7 @@ button:focus-visible,.tog:focus-visible,.cp:focus-visible{outline:1px solid var(
 <details id="d_camera"><summary>Camera</summary><div class="sec">
  <div class="btns"><button id="camDef">Hero view</button><button id="camWide">Full tube</button></div>
  <div class="row"><div class="lab"><label for="c_focal">Focal length</label><output id="o_focal" class="num"></output></div><input id="c_focal" type="range" min="35" max="300" step="1"></div>
- <div class="row"><div class="lab"><label for="c_fstop">Aperture</label><output id="o_fstop" class="num"></output></div><input id="c_fstop" type="range" min="1.4" max="22" step="0.1"></div>
+ <div class="row"><div class="lab"><label for="c_fstop">Aperture · double-tap to focus</label><output id="o_fstop" class="num"></output></div><input id="c_fstop" type="range" min="1.4" max="22" step="0.1"></div>
 </div></details>
 <details id="d_render"><summary>Resolution &amp; denoise</summary><div class="sec">
  <div class="row"><div class="lab"><label for="c_scale">Resolution</label><output id="o_scale" class="num"></output></div><input id="c_scale" type="range" min="0.25" max="1" step="0.05"></div>
@@ -394,10 +398,22 @@ addEventListener('keydown',e=>{if(e.target.type==='color')return; if(e.code==='S
   else if(e.key==='ArrowRight'&&e.target.type!=='range')setFrame(Math.min(SRC,Math.round(frame)+1));
   else if(e.key==='h'||e.key==='H')$('panel').classList.toggle('hide');});
 const ray=new THREE.Raycaster();
-canvas.addEventListener('dblclick',e=>{const r=canvas.getBoundingClientRect();
-  ray.setFromCamera(new THREE.Vector2((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1),camera);
-  const h=ray.intersectObjects(scene.children,false)[0]; if(h){focusPoint.copy(h.point);dirty.cam=true;poke();}});
-
+function focusAt(cx,cy){const r=canvas.getBoundingClientRect();
+  ray.setFromCamera(new THREE.Vector2((cx-r.left)/r.width*2-1,-(cy-r.top)/r.height*2+1),camera);
+  const h=ray.intersectObjects(scene.children,false)[0]; if(!h) return;
+  focusPoint.copy(h.point); dirty.cam=true; poke();
+  const ring=$('fring'); ring.style.left=cx+'px'; ring.style.top=cy+'px'; ring.classList.remove('go'); void ring.offsetWidth; ring.classList.add('go');}
+canvas.addEventListener('dblclick',e=>focusAt(e.clientX,e.clientY));
+// double tap on touch screens (dblclick does not fire reliably there)
+let tapDown=null,lastTap=null;
+canvas.addEventListener('pointerdown',e=>{if(e.pointerType!=='mouse'&&e.isPrimary) tapDown={x:e.clientX,y:e.clientY,t:e.timeStamp};});
+canvas.addEventListener('pointerup',e=>{if(e.pointerType==='mouse'||!tapDown||!e.isPrimary) return;
+  const now=e.timeStamp, moved=Math.hypot(e.clientX-tapDown.x,e.clientY-tapDown.y);
+  if(moved<12&&now-tapDown.t<300){
+    if(lastTap&&now-lastTap.t<350&&Math.hypot(e.clientX-lastTap.x,e.clientY-lastTap.y)<40){focusAt(e.clientX,e.clientY); lastTap=null;}
+    else lastTap={x:e.clientX,y:e.clientY,t:now};
+  } else lastTap=null;
+  tapDown=null;});
 /* panel */
 const fmt={rot:v=>v+'°',env:v=>v.toFixed(2),ev:v=>(v>0?'+':'')+v.toFixed(2)+' EV',focal:v=>v+' mm',fstop:v=>v>=22?'off':'f/'+v.toFixed(1),scale:v=>Math.round(v*100)+'%',
   glow:v=>Math.round(v*100)+'%',gthr:v=>v.toFixed(2),grain:v=>Math.round(v*100)+'%'};
