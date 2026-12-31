@@ -150,7 +150,7 @@ function tube(m, pts, rad, seg = 6, closed = false) {
 // тело вращения: prof [[r,y]...] снизу вверх, r=0 на концах закрывает форму
 function lathe(m, prof, o = [0, 0, 0], seg = 40, wob = null) {
   REC.push({ t: 'lathe', name: m.name, prof, o });
-  const first = m.pos.length / 3, n = prof.length; (m.rings ||= []).push([first, seg, n]);
+  const first = m.pos.length / 3, n = prof.length;
   prof.forEach(([r, y], j) => { for (let k = 0; k < seg; k++) { const a = TAU * k / seg, w = wob ? wob(a, j / (n - 1)) : 1; m.v(o[0] + max(r, .001) * w * cos(a), o[1] + y, o[2] + max(r, .001) * w * sin(a), k / seg, j / (n - 1)); } });
   for (let j = 0; j < n - 1; j++) for (let k = 0; k < seg; k++) { const k2 = (k + 1) % seg; m.quads.push([first + j * seg + k, first + (j + 1) * seg + k, first + (j + 1) * seg + k2, first + j * seg + k2]); }
 }
@@ -169,16 +169,19 @@ function box(m, c, h, rot = 0) {
   }
 }
 
-/* ---------- Мятая бумага ----------
-   Пространство несколько раз складывается гармошкой в случайных направлениях, как лист, который комкают.
-   Каждое сложение сохраняет длины, поэтому после «разворачивания» остаются плоские грани,
-   а сгибы идут длинными ломаными линиями и дробятся там, где пересеклись. Тот же код есть в шейдере. */
-const rdir = k => { const z = hash(k * 3.17 + 1) * 2 - 1, a = hash(k * 5.71 + 2) * TAU, r = sqrt(1 - z * z); return [r * cos(a), z, r * sin(a)]; };
-export const FOLDS = [[3.6, .035], [2.9, .035], [2.3, .04], [1.8, .045], [1.4, .06], [1.1, .15], [.8, .06], [.55, .05]].map(([T, amp], i) => ({ n: rdir(i + 40), o: hash(i * 9.3 + 7) * 9, T: T * (.85 + .4 * hash(i * 2.9 + 4)), a: rdir(i + 71).map(v => v * amp) }));
-const foldRaw = (x, y, z) => { let h = 0; for (const f of FOLDS) { const n = f.n, t = x * n[0] + y * n[1] + z * n[2] + f.o, q = t / (2 * f.T), d = abs((q - floor(q)) * 2 - 1) * f.T, k = f.T - d - t; x += k * n[0]; y += k * n[1]; z += k * n[2]; h += x * f.a[0] + y * f.a[1] + z * f.a[2]; } return h; };
-const FOLD0 = (() => { let s = 0; for (let i = 0; i < 3000; i++) s += foldRaw(hash(i) * 40 - 20, hash(i + .3) * 40 - 20, hash(i + .7) * 40 - 20); return s / 3000; })();
-// высота складок в сантиметрах; c задаёт средний размер грани
-export const crumple = (x, y, z, c) => (foldRaw(x / c, y / c, z / c) - FOLD0) * c;
+/* ---------- Мятая бумага: сумма складок по случайным плоскостям ---------- */
+const FOLDS = Array.from({ length: 13 }, (_, i) => {
+  const z = hash(i * 3.1 + 1) * 2 - 1, a = hash(i * 5.7 + 2) * TAU, r = sqrt(1 - z * z);
+  return [r * cos(a), z, r * sin(a), hash(i * 9.3 + 3), i < 4 ? .055 : i < 9 ? .11 : .21, i < 4 ? 1 : i < 9 ? .55 : .3];
+});
+// ks: размер складок относительно исходного; высота растёт вместе с размером, иначе крупные складки пропадают
+export const creaseAmp = ks => ks < 1 ? ks : ks ** .6;
+export function crumple(x, y, z) {
+  const wx = x + 1.2 * sin(y * .13 + 1), wy = y + 1.2 * sin(z * .12 + 2), wz = z + 1.2 * sin(x * .14 + 3);
+  let h = 0, g = 0;
+  for (let i = 0; i < 13; i++) { const f = FOLDS[i], t = tri((wx * f[0] + wy * f[1] + wz * f[2]) * f[4] + f[3]) * f[5]; if (i % 3) h += t; else g += t; }
+  return h * .3 + (abs(g) - .55) * .55;
+}
 
 /* ---------- Сборка ---------- */
 export const BULBS = {
@@ -186,7 +189,6 @@ export const BULBS = {
   globe: { name: 'G95 globe', cap: 'E27', r: 4.75, prof: [[0, 0], [1.3, 0], [1.3, 2.4], [2.2, 3.4], [3.7, 5], [4.6, 7], [4.75, 8.7], [4.4, 10.6], [3.2, 12.4], [1.6, 13.3], [0, 13.6]] },
   candle: { name: 'C35 candle', cap: 'E14', r: 1.75, prof: [[0, 0], [.7, 0], [.7, 1.8], [1.1, 2.6], [1.7, 4.2], [1.7, 5.6], [1.2, 7.4], [.5, 9], [0, 9.8]] }
 };
-const big1 = P => clamp(P.rMax / 9, .6, 4);
 export function yBase(S) { return S.type === 'ceiling' ? 0 : S.stand.kind === 'none' ? .2 : S.stand.h; }
 
 export function build(S, q = 1) {
@@ -196,40 +198,36 @@ export function build(S, q = 1) {
   const up = p => [p[0], p[1] + Y0, p[2]];
 
   // бумага
-  const nu = round((q < 1 ? 96 : 360) / 12) * 12, perRib = q < 1 ? 4 : 7;
-  const nv = clamp(rb.count ? rb.count * perRib : round(L / .22), q < 1 ? 90 : 240, q < 1 ? 220 : 620);
+  const nu = round((q < 1 ? 96 : 216) / 12) * 12, perRib = q < 1 ? 4 : 7;
+  const nv = clamp(rb.count ? rb.count * perRib : round(L / .5), q < 1 ? 90 : 190, q < 1 ? 220 : 620);
   const paper = new Mesh('paper', 'paper'), N = S.paper.strips;
   const aP = [], aG = [], aQ = [], aW = [], W = [];
   for (let j = 0; j <= nv; j++) W.push(P.at(L * j / nv).r * TAU / N);
-  const cr = S.paper.crumple * 1.5, sag = S.paper.sag, fs = S.paper.fold, aB = [], aK = [];
-  // при рёбрах форма слегка гнётся вместе с каркасом, а между рёбрами бумага сминается сильнее
-  const lim = min(1, 2.2 * big1(P) / fs), share = rb.count ? .1 : .62, dent = (a, s) => { if (!cr) return 0; const p = pos(a, s), e = min(1, min(s, L - s) / 4); return cr * e * lim * share * crumple(p[0], p[1], p[2], fs); };
+  const ks = S.paper.crease, cr = S.paper.crumple * creaseAmp(ks), sag = S.paper.sag, big = clamp(P.rMax / 20, .5, 1.6);
   for (let j = 0; j <= nv; j++) {
     const s = L * j / nv, edge = min(1, min(s, L - s) / 2.5);
     for (let i = 0; i <= nu; i++) {
       const a = TAU * i / nu, a0 = i === nu ? 0 : a, [p, g] = rb.phase(s, a), f = p - floor(p), belly = rb.count ? sin(PI * f) : 1;
       const b = pos(a0, s);
       let d = rb.count ? -sag * min(g, 5) * .17 * belly * edge : 0;
-const base = up(d ? pos(a0, s, d) : b), loose = rb.count ? belly * clamp(g / fs * 1.6, .12, 1) : 0;
-      if (cr) d += cr * edge * lim * (share + .35 * loose) * crumple(b[0], b[1], b[2], fs);
-      aB.push(...b, ...base); aK.push(edge * (rb.count ? .3 + .7 * loose : 1));
+      if (cr) d += cr * edge * crumple(b[0] / ks, b[1] / ks, b[2] / ks) * (rb.count ? min(.8, g * .22) * (.3 + .7 * belly) : 1.5 * big);
       const v = up(d ? pos(a0, s, d) : b);
       paper.v(...v, i / nu, 1 - j / nv); aP.push(p); aG.push(g); aQ.push(i / nu * N); aW.push(W[j]);
     }
   }
   const w1 = nu + 1;
   for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) paper.quads.push([j * w1 + i, j * w1 + i + 1, (j + 1) * w1 + i + 1, (j + 1) * w1 + i]);
-  paper.weld = i => i % w1 === nu ? i - nu : i; paper.cols = w1; paper.attr = { aP, aG, aQ, aW, aK }; paper.base = aB;
+  paper.weld = i => i % w1 === nu ? i - nu : i; paper.cols = w1; paper.attr = { aP, aG, aQ, aW };
   out.push(paper);
 
   // рёбра и два обода
-  const rm = new Mesh('ribs', 'bamboo'), rr = S.ribs.d / 20, off = -rr - .16 - (S.paper.sag * .06 + S.paper.crumple * .03) * min(S.ribs.gap, 5) * (S.ribs.mode === 'free' ? 2.2 : 1), K = S.sec.kind !== 'round' ? nu : q < 1 ? 48 : 96, sg = q < 1 ? 4 : 6;
+  const rm = new Mesh('ribs', 'bamboo'), rr = S.ribs.d / 20, off = -rr - .06 - (S.paper.sag * .06 + S.paper.crumple * creaseAmp(S.paper.crease) * .05) * min(S.ribs.gap, 5) * (S.ribs.mode === 'free' ? 2.2 : 1), K = S.sec.kind !== 'round' ? nu : q < 1 ? 48 : 96, sg = q < 1 ? 4 : 6;
   let ribLen = 0;
-  const ring = (f, r = rr) => { const pts = []; for (let k = 0; k < K; k++) { const a = TAU * k / K; pts.push(up(pos(a, f(a), off + dent(a, f(a))))); } tube(rm, pts, r, sg, true); let l = 0; for (let k = 0; k < K; k++) l += hypot(...sub(pts[k], pts[(k + 1) % K])); return l; };
+  const ring = (f, r = rr) => { const pts = []; for (let k = 0; k < K; k++) { const a = TAU * k / K; pts.push(up(pos(a, f(a), off))); } tube(rm, pts, r, sg, true); let l = 0; for (let k = 0; k < K; k++) l += hypot(...sub(pts[k], pts[(k + 1) % K])); return l; };
   let hoopLen = ring(() => 0, max(rr, .12)) + ring(() => L, max(rr, .12));
   if (rb.mode === 'spiral') {
     const pts = [], tot = rb.count * K;
-    for (let k = 0; k <= tot; k++) pts.push(up(pos(-TAU * (k % K) / K, L * k / tot, off + dent(-TAU * (k % K) / K, L * k / tot))));
+    for (let k = 0; k <= tot; k++) pts.push(up(pos(-TAU * (k % K) / K, L * k / tot, off)));
     tube(rm, pts, rr, sg); for (let k = 1; k < pts.length; k++) ribLen += hypot(...sub(pts[k], pts[k - 1]));
   } else if (rb.si) for (let i = 1; i < rb.n; i++) ribLen += ring(a => rb.si(i, a));
   out.push(rm);
@@ -415,7 +413,7 @@ export const DEF = {
   name: 'Lamp', type: 'table', drop: 60, pts: [],
   sec: { kind: 'round', n: 6, soft: .3, oval: 1, twist: 0, bend: 0, wave: 0 },
   ribs: { mode: 'spiral', gap: 1.6, d: 1.6, dark: .6 },
-  paper: { color: '#f6efe0', crumple: .25, fold: 4, sag: .5, strips: 12, lap: 5, gsm: 40, sheetW: 63, sheetL: 93, fiber: .5, print: 'none', ink: '#b8402a', size: .4 },
+  paper: { color: '#f6efe0', crumple: .25, crease: 1, sag: .5, strips: 12, lap: 5, gsm: 40, sheetW: 63, sheetL: 93, fiber: .5, print: 'none', ink: '#b8402a', size: .4 },
   stand: { kind: 'wire', h: 8, n: 3, splay: 3, d: 4, mat: 'black', base: 18, shape: 'disc' },
   cord: { on: true, len: 180, color: '#1c1b1a' }, bulb: { shape: 'a60', n: 1, K: 2700 }
 };
