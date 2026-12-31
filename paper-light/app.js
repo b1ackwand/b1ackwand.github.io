@@ -60,7 +60,7 @@ const BUMP = grain(1024, 1024, (g, n) => {
   const tri = x => Math.abs(x - Math.floor(x) - .5) * 4 - 1;
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const u = x / n + .012 * Math.sin(y / n * 12.566), v = y / n + .012 * Math.sin(x / n * 18.85); let h = 0, a = 0, b = 0; f.forEach((q, i) => { const t = tri(u * q[0] + v * q[1] + q[2]) * q[3]; i % 3 === 0 ? a += t : i % 3 === 1 ? b += t : h += t; }); const z = E.clamp(128 + 26 * h + 30 * (Math.abs(a) - Math.abs(b)), 0, 255), k = (y * n + x) * 4; im.data[k] = im.data[k + 1] = im.data[k + 2] = z; im.data[k + 3] = 255; }
   g.putImageData(im, 0, 0);
-  for (let i = 0; i < 900; i++) fibre(g, n, n, 26, `rgba(${rnd() > .5 ? '255,255,255' : '0,0,0'},.13)`, 1.1);
+  for (let i = 0; i < 900; i++) fibre(g, n, n, 12, `rgba(${rnd() > .5 ? '255,255,255' : '0,0,0'},.13)`, 1.1);
 });
 function fibre(g, w, h, len, st, lw) { let x = rnd() * w, y = rnd() * h, a = rnd() * 6.28; g.strokeStyle = st; g.lineWidth = lw; const dx = [0], dy = [0]; for (let i = 0; i < 5; i++) { a += (rnd() - .5) * 1.1; dx.push(dx[i] + Math.cos(a) * len / 3); dy.push(dy[i] + Math.sin(a) * len / 3); } for (const ox of [0, -w, w]) { if (ox && x > 90 && x < w - 90) continue; g.beginPath(); g.moveTo(x + ox, y); for (let i = 1; i < 5; i += 2) g.quadraticCurveTo(x + ox + dx[i], y + dy[i], x + ox + dx[i + 1], y + dy[i + 1]); g.stroke(); } }
 // цвет бумаги запекается в развёртку 0..1, его же получает экспорт
@@ -75,7 +75,7 @@ function bakeColor(cv, S, G, size) {
   if (p.print === 'sun') { const r = p.size * Math.min(L, per / 2) * .5; g.beginPath(); g.ellipse(size * .25, size * .5, r * kx, r * ky, 0, 0, 7); g.fill(); }
   if (p.print === 'brush') { const n = 5; for (let i = 0; i < n; i++) { const x = (i + .5) / n * size, w = size / n * p.size * .8; g.beginPath(); g.moveTo(x - w * .5, size * .08); g.bezierCurveTo(x + w, size * .3, x - w * 1.4, size * .65, x + w * .1, size * .93); g.bezierCurveTo(x + w * .2, size * .7, x + w * 1.9, size * .3, x + w * .5, size * .06); g.fill(); } }
   g.globalAlpha = 1; seed = 5; const n = Math.round(p.fiber * per * L * .5 + 40), q = Math.min(1, 9000 / n);
-  g.save(); for (let i = 0; i < n * q; i++) { const lt = rnd() > .45; fibre(g, size, size, (1 + rnd() * 2.6) * (kx + ky) / 2, lt ? `rgba(255,252,240,${.12 + rnd() * .25})` : `rgba(120,80,36,${.08 + rnd() * .26})`, (.02 + rnd() * .05) * (kx + ky) / 2 + .3); } g.restore();
+  g.save(); for (let i = 0; i < n * q; i++) { const lt = rnd() > .45; fibre(g, size, size, (.5 + rnd() ** 3 * 1.2) * (kx + ky) / 2, lt ? `rgba(255,252,240,${.12 + rnd() * .25})` : `rgba(120,80,36,${.08 + rnd() * .24})`, (.02 + rnd() * .04) * (kx + ky) / 2 + .3); } g.restore();
 }
 function paperMaterial() {
   const m = new THREE.MeshStandardMaterial({ roughness: .93, side: THREE.DoubleSide, envMapIntensity: .55 }); m.name = 'paper';
