@@ -148,7 +148,8 @@ export class PathTracer {
     if (!this.fence) return true; const gl = this.r.getContext(), st = gl.clientWaitSync(this.fence, 0, 0);
     if (st === gl.TIMEOUT_EXPIRED && now - this.sent < 4000) return false;
     gl.deleteSync(this.fence); this.fence = null; const dt = now - this.sent;
-    this.tiles = Math.min(24, Math.max(1, dt > 90 ? this.tiles * 2 : dt > 36 ? this.tiles + 1 : dt < 20 ? this.tiles - 1 : this.tiles)); return true;
+    if (dt < 600) this.tiles = Math.min(24, Math.max(1, dt > 140 ? this.tiles * 2 : dt > 70 ? this.tiles + 1 : dt < 45 ? this.tiles - 1 : this.tiles)); // дольше значит вкладка в фоне
+    return true;
   }
   // одна полоса кадра; возвращает true, когда накоплен ещё один полный проход
   step(cam, now) {

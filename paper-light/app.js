@@ -229,7 +229,7 @@ function ptScene() { // геометрия и свет те же, что у бы
   u.uWall.value.copy(wallMat.color); u.tMap.value = lamp.map; u.uShade.value.set(mid.x, mid.y + y, mid.z, hi.distanceTo(lo) * .5);
   lamp.group.children.forEach((o, i) => { if (o.visible) { const k = lamp.group.children.filter(x => x.visible).indexOf(o), m = o.material.color; pt.u.mCol.value[k].set(m.r, m.g, m.b, o.material.roughness); } });
 }
-const PTL = { bulb: 4.4, key: 1.7, sky: 1.7, size: 1 };
+const PTL = { bulb: 5.8, key: 1.7, sky: 1.7, size: 1 };
 function ptTick(now) {
   if (!V.pt || V.mode === 'cut' || now < ptWait || drag || !W || !lamp.map) return;
   ptInit(); if (!pt?.compiled) return;
