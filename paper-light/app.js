@@ -110,7 +110,7 @@ function bakeColor(cv, S, G, size) {
   if (p.print === 'brush') { const n = 5; for (let i = 0; i < n; i++) { const x = (i + .5) / n * size, w = size / n * p.size * .8; g.beginPath(); g.moveTo(x - w * .5, size * .08); g.bezierCurveTo(x + w, size * .3, x - w * 1.4, size * .65, x + w * .1, size * .93); g.bezierCurveTo(x + w * .2, size * .7, x + w * 1.9, size * .3, x + w * .5, size * .06); g.fill(); } }
   g.globalAlpha = 1;
 }
-const GAIN = { value: new THREE.Vector3(.36, 2.2, 1.6) }, FAC = { value: 1.7 }; // насколько заметно разные грани светятся по-разному
+const GAIN = { value: new THREE.Vector3(.52, 2, 1.15) }, FAC = { value: 1.5 }; // насколько заметно разные грани светятся по-разному
 const scanU = { tSA: { value: null }, tSN: { value: null }, uScan: { value: new THREE.Vector3() } }; // свой скан бумаги, загруженный пользователем
 const arr = (f, d) => E.FOLDS.map(x => { const v = f(x); return d ? v.toFixed(5) : `vec3(${v.map(z => z.toFixed(5))})`; }).join(','), NF = E.FOLDS.length;
 const PAPER_K = '\n#define PAPER_R .44\n#define PAPER_T .52\n';
