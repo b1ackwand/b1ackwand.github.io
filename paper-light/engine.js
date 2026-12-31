@@ -150,7 +150,7 @@ function tube(m, pts, rad, seg = 6, closed = false) {
 // тело вращения: prof [[r,y]...] снизу вверх, r=0 на концах закрывает форму
 function lathe(m, prof, o = [0, 0, 0], seg = 40, wob = null) {
   REC.push({ t: 'lathe', name: m.name, prof, o });
-  const first = m.pos.length / 3, n = prof.length;
+  const first = m.pos.length / 3, n = prof.length; (m.rings ||= []).push([first, seg, n]);
   prof.forEach(([r, y], j) => { for (let k = 0; k < seg; k++) { const a = TAU * k / seg, w = wob ? wob(a, j / (n - 1)) : 1; m.v(o[0] + max(r, .001) * w * cos(a), o[1] + y, o[2] + max(r, .001) * w * sin(a), k / seg, j / (n - 1)); } });
   for (let j = 0; j < n - 1; j++) for (let k = 0; k < seg; k++) { const k2 = (k + 1) % seg; m.quads.push([first + j * seg + k, first + (j + 1) * seg + k, first + (j + 1) * seg + k2, first + j * seg + k2]); }
 }
@@ -170,26 +170,15 @@ function box(m, c, h, rot = 0) {
 }
 
 /* ---------- Мятая бумага ----------
-   Разность двух «минимумов квадратов расстояний» кусочно-линейна: квадраты сокращаются,
-   остаются плоские грани с резкими сгибами между ними, как у смятого листа. */
-const PT = Float32Array.from({ length: 4096 * 4 }, (_, i) => hash(i * 1.37 + 5));
-const cellMin = (x, y, z, sd) => {
-  const X = floor(x), Y = floor(y), Z = floor(z), fx = x - X, fy = y - Y, fz = z - Z; let m = 9;
-  for (let k = -1; k < 2; k++) for (let j = -1; j < 2; j++) for (let i = -1; i < 2; i++) {
-    const q = (Math.imul(X + i, 73856093) ^ Math.imul(Y + j, 19349663) ^ Math.imul(Z + k, 83492791) ^ sd) & 0x7fffffff, h = ((q ^ (q >>> 13)) & 4095) * 4;
-    const dx = i + PT[h] - fx, dy = j + PT[h + 1] - fy, dz = k + PT[h + 2] - fz, d = dx * dx + dy * dy + dz * dz + PT[h + 3] * .25;
-    if (d < m) m = d;
-  }
-  return m;
-};
-// высота складок в сантиметрах для граней размером около c сантиметров
-export function crumple(x, y, z, c) {
-  const u = x / c, v = y / c, w = z / c, k = 2.7;
-  const calm = clamp(.62 + .55 * (noise1(u * .31 + 3) + noise1(v * .37 + 11) + noise1(w * .29 + 23)), .22, 1); // часть листа остаётся гладкой
-  const big = cellMin(u, v, w, 1013) - cellMin(u, v, w, 7919);
-  const small = cellMin(u * k + 9, v * k, w * k, 3571) - cellMin(u * k + 9, v * k, w * k, 5407);
-  return c * calm * (.5 * big + .13 * small);
-}
+   Пространство несколько раз складывается гармошкой в случайных направлениях, как лист, который комкают.
+   Каждое сложение сохраняет длины, поэтому после «разворачивания» остаются плоские грани,
+   а сгибы идут длинными ломаными линиями и дробятся там, где пересеклись. Тот же код есть в шейдере. */
+const rdir = k => { const z = hash(k * 3.17 + 1) * 2 - 1, a = hash(k * 5.71 + 2) * TAU, r = sqrt(1 - z * z); return [r * cos(a), z, r * sin(a)]; };
+export const FOLDS = [[3.6, .035], [2.9, .035], [2.3, .04], [1.8, .045], [1.4, .06], [1.1, .15], [.8, .06], [.55, .05]].map(([T, amp], i) => ({ n: rdir(i + 40), o: hash(i * 9.3 + 7) * 9, T: T * (.85 + .4 * hash(i * 2.9 + 4)), a: rdir(i + 71).map(v => v * amp) }));
+const foldRaw = (x, y, z) => { let h = 0; for (const f of FOLDS) { const n = f.n, t = x * n[0] + y * n[1] + z * n[2] + f.o, q = t / (2 * f.T), d = abs((q - floor(q)) * 2 - 1) * f.T, k = f.T - d - t; x += k * n[0]; y += k * n[1]; z += k * n[2]; h += x * f.a[0] + y * f.a[1] + z * f.a[2]; } return h; };
+const FOLD0 = (() => { let s = 0; for (let i = 0; i < 3000; i++) s += foldRaw(hash(i) * 40 - 20, hash(i + .3) * 40 - 20, hash(i + .7) * 40 - 20); return s / 3000; })();
+// высота складок в сантиметрах; c задаёт средний размер грани
+export const crumple = (x, y, z, c) => (foldRaw(x / c, y / c, z / c) - FOLD0) * c;
 
 /* ---------- Сборка ---------- */
 export const BULBS = {
@@ -197,6 +186,7 @@ export const BULBS = {
   globe: { name: 'G95 globe', cap: 'E27', r: 4.75, prof: [[0, 0], [1.3, 0], [1.3, 2.4], [2.2, 3.4], [3.7, 5], [4.6, 7], [4.75, 8.7], [4.4, 10.6], [3.2, 12.4], [1.6, 13.3], [0, 13.6]] },
   candle: { name: 'C35 candle', cap: 'E14', r: 1.75, prof: [[0, 0], [.7, 0], [.7, 1.8], [1.1, 2.6], [1.7, 4.2], [1.7, 5.6], [1.2, 7.4], [.5, 9], [0, 9.8]] }
 };
+const big1 = P => clamp(P.rMax / 9, .6, 4);
 export function yBase(S) { return S.type === 'ceiling' ? 0 : S.stand.kind === 'none' ? .2 : S.stand.h; }
 
 export function build(S, q = 1) {
@@ -211,23 +201,25 @@ export function build(S, q = 1) {
   const paper = new Mesh('paper', 'paper'), N = S.paper.strips;
   const aP = [], aG = [], aQ = [], aW = [], W = [];
   for (let j = 0; j <= nv; j++) W.push(P.at(L * j / nv).r * TAU / N);
-  const cr = S.paper.crumple, sag = S.paper.sag, big = clamp(P.rMax / 20, .5, 1.6);
-  // при рёбрах форма слегка гнётся целиком (вместе с каркасом), а между рёбрами бумага сминается мельче
-  const dent = (a, s) => { if (!cr) return 0; const p = pos(a, s), e = min(1, min(s, L - s) / 4); return cr * e * crumple(p[0], p[1], p[2], 9.5 * big) * (rb.count ? .24 : .64); };
+  const cr = S.paper.crumple * 1.5, sag = S.paper.sag, fs = S.paper.fold, aB = [], aK = [];
+  // при рёбрах форма слегка гнётся вместе с каркасом, а между рёбрами бумага сминается сильнее
+  const lim = min(1, 2.2 * big1(P) / fs), share = rb.count ? .1 : .62, dent = (a, s) => { if (!cr) return 0; const p = pos(a, s), e = min(1, min(s, L - s) / 4); return cr * e * lim * share * crumple(p[0], p[1], p[2], fs); };
   for (let j = 0; j <= nv; j++) {
     const s = L * j / nv, edge = min(1, min(s, L - s) / 2.5);
     for (let i = 0; i <= nu; i++) {
       const a = TAU * i / nu, a0 = i === nu ? 0 : a, [p, g] = rb.phase(s, a), f = p - floor(p), belly = rb.count ? sin(PI * f) : 1;
       const b = pos(a0, s);
       let d = rb.count ? -sag * min(g, 5) * .17 * belly * edge : 0;
-      if (cr) { d += dent(a0, s); if (rb.count) d += cr * edge * belly * crumple(b[0], b[1], b[2], clamp(g * 1.5, 1.6, 6)) * .5; }
+const base = up(d ? pos(a0, s, d) : b), loose = rb.count ? belly * clamp(g / fs * 1.6, .12, 1) : 0;
+      if (cr) d += cr * edge * lim * (share + .35 * loose) * crumple(b[0], b[1], b[2], fs);
+      aB.push(...b, ...base); aK.push(edge * (rb.count ? .3 + .7 * loose : 1));
       const v = up(d ? pos(a0, s, d) : b);
       paper.v(...v, i / nu, 1 - j / nv); aP.push(p); aG.push(g); aQ.push(i / nu * N); aW.push(W[j]);
     }
   }
   const w1 = nu + 1;
   for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) paper.quads.push([j * w1 + i, j * w1 + i + 1, (j + 1) * w1 + i + 1, (j + 1) * w1 + i]);
-  paper.weld = i => i % w1 === nu ? i - nu : i; paper.cols = w1; paper.attr = { aP, aG, aQ, aW };
+  paper.weld = i => i % w1 === nu ? i - nu : i; paper.cols = w1; paper.attr = { aP, aG, aQ, aW, aK }; paper.base = aB;
   out.push(paper);
 
   // рёбра и два обода
@@ -423,7 +415,7 @@ export const DEF = {
   name: 'Lamp', type: 'table', drop: 60, pts: [],
   sec: { kind: 'round', n: 6, soft: .3, oval: 1, twist: 0, bend: 0, wave: 0 },
   ribs: { mode: 'spiral', gap: 1.6, d: 1.6, dark: .6 },
-  paper: { color: '#f6efe0', crumple: .25, sag: .5, strips: 12, lap: 5, gsm: 40, sheetW: 63, sheetL: 93, fiber: .5, print: 'none', ink: '#b8402a', size: .4 },
+  paper: { color: '#f6efe0', crumple: .25, fold: 5, sag: .5, strips: 12, lap: 5, gsm: 40, sheetW: 63, sheetL: 93, fiber: .5, print: 'none', ink: '#b8402a', size: .4 },
   stand: { kind: 'wire', h: 8, n: 3, splay: 3, d: 4, mat: 'black', base: 18, shape: 'disc' },
   cord: { on: true, len: 180, color: '#1c1b1a' }, bulb: { shape: 'a60', n: 1, K: 2700 }
 };
