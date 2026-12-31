@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Paper Light</title>
+<meta name="description" content="A configurator for paper lamps on bamboo ribs, in the tradition of Japanese lanterns. You draw a profile, change the section, ribbing, crumpled washi paper, legs, cord and bulb, switch the glowing 3D lamp on and off, get materials, a pattern and two-colour PDF instructions, and download the model for Blender or 3ds Max. One-screen dark app with top tabs, a brown studio and serif titles. Washi lantern maker, lampshade builder.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500&family=Tinos&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f5f2ec;--ink:#12110f;--mute:#6a645b;--line:#d9d3c7;--deep:#54392a;--glow:#ffd9a0;--red:#a83a22;--serif:Tinos,"Times New Roman",serif}
+*{box-sizing:border-box;min-width:0}html,body{height:100%}
+body{margin:0;display:flex;flex-direction:column;overflow:hidden;background:var(--bg);color:var(--ink);color-scheme:light;font:16px/1.5 "Inter Tight",Helvetica,Arial,sans-serif;}
+.dark{--bg:#1b1714;--ink:#f3ede2;--mute:#a89d8e;--line:#3a332c;--red:#ff8a66;background:var(--bg);color:var(--ink);color-scheme:dark}
+main{position:relative;flex:1;min-height:0}.view{position:absolute;inset:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#8a7d6c88 transparent}
+h1,h2,h3{font-family:var(--serif);font-weight:400;line-height:1.1;margin:0;text-wrap:balance}h2{font-size:clamp(28px,2.7vw,38px)}h3{font-size:22px}
+p{margin:0}a{color:inherit;text-underline-offset:3px}
+button,input,select{font:inherit;color:inherit}button{background:none;border:0;padding:0;cursor:pointer}
+:focus-visible{outline:2px solid var(--red);outline-offset:2px}[hidden]{display:none!important}
+.band{padding:clamp(22px,2.6vw,36px) max(16px,2.2vw) 40px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/jsm/"}}</script>
+</head><body>
+<style>
+header{flex:none;display:flex;align-items:center;gap:0 28px;padding:0 max(16px,2.2vw);min-height:60px;border-bottom:1px solid var(--line);position:relative;z-index:5}
+header h1{font-size:24px;margin-right:auto;white-space:nowrap}header nav{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none}header a{flex:none;text-decoration:none;color:var(--mute);padding:0 13px;min-height:59px;display:flex;align-items:center;border-bottom:2px solid transparent}header a:hover{color:var(--ink)}header a[aria-current]{color:var(--ink);border-color:var(--ink)}
+#work{display:grid;grid-template-columns:minmax(0,1fr) 400px;overflow:hidden}
+#stage{position:relative;background:var(--deep);overflow:hidden;color:#fff}
+#gl{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}#gl:active{cursor:grabbing}
+#wait{position:absolute;inset:0;display:grid;place-items:center;font-family:var(--serif);font-size:22px;pointer-events:none}
+.bar{position:absolute;left:max(16px,2.2vw);right:20px;display:flex;flex-wrap:wrap;gap:4px 22px;align-items:center;pointer-events:none}.bar>*{pointer-events:auto}
+.bar.t{top:10px}.bar.b{bottom:12px;align-items:end}
+.bar button{min-height:44px;opacity:.75;border-bottom:1px solid transparent;text-shadow:0 0 8px #0006}.bar button span{border-bottom:1px solid transparent;padding-bottom:2px}.bar button:hover{opacity:1}.bar button[aria-pressed=true]{opacity:1}.bar button[aria-pressed=true] span{border-color:currentColor}.bar button:disabled{opacity:.3;cursor:default}
+#lname{font:400 clamp(26px,3vw,38px)/1.1 var(--serif);background:none;border:0;border-bottom:1px solid transparent;color:#fff;padding:2px 0;width:min(38%,9em);text-shadow:0 0 12px #0005}#lname:hover,#lname:focus{border-color:#fff8;outline:0}
+#sw{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);display:flex;align-items:center;gap:12px;min-height:48px;padding:0 20px 0 14px;background:#1b1714d9;border-radius:24px;z-index:2;font-size:16px}#sw span{min-width:1.7em;text-align:left}#sw i{width:46px;height:26px;border-radius:13px;background:#4a4138;position:relative;transition:background .3s}#sw i::after{content:"";position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:50%;background:#cfc5b5;transition:transform .3s,background .3s}#sw[aria-checked=true] i{background:#c98435}#sw[aria-checked=true] i::after{transform:translateX(20px);background:#fff3dc;box-shadow:0 0 12px #ffd08a}
+.xs{overflow-y:auto;flex:1;padding:22px 20px;scrollbar-width:thin;scrollbar-color:#4a4138 transparent}.xs h2{font-size:28px}.xs fieldset{border:0;padding:0;margin:16px 0 0;display:grid;grid-template-columns:1fr 1fr}.xs legend{color:var(--mute);font-size:15px;padding:0}.xs label{display:flex;align-items:center;gap:9px;min-height:42px;font-size:15px}.xs input[type=checkbox]{width:19px;height:19px;accent-color:#e9b871}
+.xs section{border-top:1px solid var(--line);margin-top:16px;padding-top:16px}.xs p{font-size:15px;color:#d3c8b8;margin-top:6px}.xs .big{width:100%;margin-top:12px}.xs select{background:#13100e;border:1px solid var(--line);min-height:44px;padding:0 10px;font-size:16px;flex:1}.xs .un{margin-top:8px}.xs summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-size:15px;text-decoration:underline;text-underline-offset:4px;text-decoration-color:var(--line)}
+#msg{flex:none;min-height:46px;padding:12px 20px;border-top:1px solid var(--line);font-size:15px;color:var(--glow)}
+#sum{display:flex;flex-wrap:wrap;gap:2px 20px;font-size:15px;margin-left:auto;text-shadow:0 0 8px #0008}
+.dim{position:absolute;left:0;top:0;font-size:14px;padding:1px 7px;background:#0008;border-radius:2px;pointer-events:none;white-space:nowrap}
+.side{display:flex;flex-direction:column;border-left:1px solid var(--line);overflow:hidden}
+#tabs{display:flex;justify-content:space-between;padding:0 20px;border-bottom:1px solid var(--line);flex:none}
+#tabs button{min-height:52px;color:var(--mute)}#tabs button[aria-selected=true]{color:var(--ink);box-shadow:inset 0 -2px var(--ink)}
+#ctl{overflow-y:auto;padding:16px 20px 28px;flex:1;scrollbar-width:thin;scrollbar-color:#4a4138 transparent}
+.row{display:grid;grid-template-columns:minmax(0,1fr) 84px;gap:0 12px;align-items:center;margin-top:10px}.row label{font-size:15px}.row input[type=range]{grid-column:1/-1}
+.num{display:flex;align-items:baseline;justify-content:end;gap:4px;font-size:15px;color:var(--mute)}.num input{width:52px;text-align:right;border:0;border-bottom:1px solid var(--line);background:none;color:var(--ink);font-size:16px;padding:2px 0;font-variant-numeric:tabular-nums;appearance:textfield;-moz-appearance:textfield}.num input::-webkit-inner-spin-button{display:none}
+input[type=range]{appearance:none;-webkit-appearance:none;background:none;width:100%;height:30px;margin:0;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:1px;background:var(--ink)}input[type=range]::-moz-range-track{height:1px;background:var(--ink)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;margin-top:-9px;border-radius:50%;background:var(--bg);border:1.5px solid var(--ink)}input[type=range]::-moz-range-thumb{width:15px;height:15px;border-radius:50%;background:var(--bg);border:1.5px solid var(--ink)}
+.seg{margin-top:14px}.seg>span,.lab{display:block;font-size:15px;margin-bottom:6px}.seg div{display:flex;flex-wrap:wrap;gap:6px}
+.seg button{min-height:40px;padding:0 13px;border:1px solid var(--line);font-size:15px}.seg button:hover{border-color:var(--ink)}.seg button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.sw button{width:40px;padding:0;border-radius:50%}.sw button[aria-pressed=true]{box-shadow:0 0 0 2px var(--bg),0 0 0 3.5px var(--ink)}
+.sw input{width:40px;height:40px;padding:0;border:1px solid var(--line);background:none}
+#ed{display:block;width:100%;height:270px;background:#13100e;touch-action:none;cursor:crosshair}#ed .hit{fill:transparent;cursor:move}#ed .hot{fill:none;stroke:transparent;cursor:copy}
+.acts{display:flex;flex-wrap:wrap;gap:0 18px;font-size:15px}.acts button{min-height:44px;text-decoration:underline;text-underline-offset:4px;text-decoration-color:var(--line)}.acts button:hover,.acts button[aria-pressed=true]{text-decoration-color:var(--ink)}.acts button:disabled{color:#6b6257;cursor:default}
+.hint{font-size:14px;color:var(--mute);margin-top:6px}
+hr{border:0;border-top:1px solid var(--line);margin:18px 0 6px}
+#foot{display:grid;grid-template-columns:1fr 1fr;border-top:1px solid var(--line);flex:none}#foot button{min-height:56px}#foot button:hover{background:#29231e}#foot button:last-child{background:var(--ink);color:var(--bg)}#foot button:last-child:hover{background:#fff}
+@media(max-width:860px){header{flex-direction:column;align-items:stretch}header h1{font-size:21px;padding-top:9px}header nav{margin:0 -16px;padding:0 6px}header a{min-height:44px;padding:0 10px}#work{display:block;overflow-y:auto}#stage{position:sticky;top:0;height:50%;min-height:270px;z-index:3}.side{border:0;overflow:visible}#ctl{overflow:visible}#sum{display:none}#sw{left:auto;right:16px;bottom:14px;transform:none}}
+@media(max-width:480px){.bar{column-gap:14px;font-size:15px}#tabs{padding:0 16px}#ctl{padding-inline:16px}}
+</style>
+<header class="dark"><h1>Paper Light</h1><nav aria-label="Screens"><a href="#constructor">Constructor</a><a href="#forms">Forms</a><a href="#materials">Materials</a><a href="#documentation">Documentation</a><a href="#export">Export</a><a href="#history">History</a></nav></header>
+<main>
+<section id="work" class="view" aria-label="Lamp builder">
+ <div id="stage"><canvas id="gl" aria-label="3D lamp model. Drag to rotate, click the lamp to switch it on or off"></canvas><div id="wait">Loading the model</div>
+  <div class="dim" id="dh" hidden></div><div class="dim" id="dw" hidden></div>
+  <div class="bar t" id="modes"></div>
+  <button id="sw" role="switch" aria-checked="true" aria-label="Lamp light"><i></i><span id="swt">On</span></button>
+  <div class="bar b"><input id="lname" aria-label="Lamp name" maxlength="40" spellcheck="false"><div id="sum" aria-live="polite"></div></div>
+ </div>
+ <aside id="panel" class="dark side" aria-label="Settings"><div id="tabs" role="tablist"></div><div id="ctl"></div><div id="foot"><button id="save">Save</button><button id="toexp">Export</button></div></aside>
+ <aside id="export" class="dark side" aria-label="Export" hidden><div class="xs">
+  <h2>Export <span class="lampname"></span></h2>
+  <fieldset><legend>Include</legend><label><input type="checkbox" id="xc" checked>Cord and plug</label><label><input type="checkbox" id="xo" checked>Floor outlet</label><label><input type="checkbox" id="xs" checked>Base</label><label><input type="checkbox" id="xb" checked>Bulb and stretcher</label></fieldset>
+  <section><h3>3ds Max</h3><p>Quad mesh in OBJ, MTL and two textures. On import, keep Flip ZY-axis on and choose the same units.</p><label class="un">Units <select id="xu"><option value="1">centimetres</option><option value="10">millimetres</option><option value="0.01">metres</option></select></label><button class="big" id="xobj">Download OBJ</button>
+   <details><summary>Corona material</summary><p>Turn on thin shell and translucency for the paper, connect the relief map as bump, and place a sphere light inside.</p></details></section>
+  <section><h3>Blender</h3><p>GLB in metres with materials and the paper texture assigned. The relief map is a separate file. Triangles only, so take the OBJ to edit the mesh.</p><button class="big" id="xglb">Download GLB</button>
+   <details><summary>Paper material</summary><p>Mix Translucent BSDF and Diffuse BSDF about half and half, and place a point light inside.</p></details></section>
+  <section><h3>Other files</h3><div class="acts"><button id="xpng">PNG image</button><button id="xjson">Project file</button><button id="ijson">Open project file</button><input type="file" id="fjson" accept=".json" hidden></div></section></div>
+  <p id="msg" role="status"></p></aside>
+</section>
+
+<style>
+#library .top{display:flex;flex-wrap:wrap;gap:10px 40px;align-items:baseline;border-bottom:1px solid var(--line);padding-bottom:12px;margin-bottom:22px}
+#ltabs{display:flex;flex-wrap:wrap;gap:0 26px;margin-left:auto}#ltabs button{min-height:44px;color:var(--mute)}#ltabs button[aria-pressed=true]{color:var(--ink);text-decoration:underline;text-underline-offset:6px}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:5px;margin:0 calc(-1*max(16px,2.2vw))}
+.card{position:relative;background:#54392a;color:#fff;text-align:left;aspect-ratio:4/5;display:block;overflow:hidden;width:100%}.card img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.card .lit{opacity:0;transition:opacity .5s}.card:hover .lit,.card:focus-visible .lit{opacity:1}@media(hover:none){.card .lit{opacity:1}}
+.card span{position:absolute;left:16px;right:16px;bottom:12px;display:flex;justify-content:space-between;gap:10px;align-items:baseline;font-size:14px;white-space:nowrap}.card b{white-space:normal;font:400 21px/1.1 var(--serif)}
+.cell{position:relative}.del{position:absolute;right:6px;top:4px;min-width:44px;min-height:44px;color:#fff;font-size:14px;padding:0 10px}
+@media(max-width:560px){#grid{grid-template-columns:1fr 1fr}.card span{display:block;left:12px;bottom:10px}.card b{display:block;font-size:19px}}
+</style>
+<section id="library" class="view band dark" hidden><div class="top"><h2>Start from a form</h2><div id="ltabs"></div></div><div id="grid"></div></section>
+
+<style>
+#figs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0 28px;margin-top:22px}#figs div{border-top:1px solid var(--ink);padding-top:12px}#figs b{display:block;font:400 clamp(28px,3.2vw,46px)/1.05 var(--serif);white-space:nowrap}#figs span{color:var(--mute);font-size:15px}
+.two{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:40px clamp(28px,5vw,80px);margin-top:34px}
+#bill{width:100%;border-collapse:collapse}#bill td{border-bottom:1px solid var(--line);padding:11px 0;vertical-align:top}#bill td:last-child{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;padding-left:14px}#bill small{display:block;color:var(--mute);font-size:14px}#bill small::first-letter{text-transform:uppercase}
+#chk{list-style:none;margin:28px 0 0;padding:0}#chk li{padding:7px 0 7px 26px;position:relative}#chk li::before{content:"";position:absolute;left:3px;top:15px;width:9px;height:9px;border-radius:50%;border:1.5px solid var(--ink)}#chk .l1::before{background:#d9962e;border-color:#d9962e}#chk .l2::before{background:var(--red);border-color:var(--red)}#chk .l2{color:var(--red)}
+#pat{background:#f8f2e6;padding:20px;height:clamp(300px,52vh,560px);display:flex;justify-content:center;border:1px solid var(--line)}#pat svg{width:100%;height:100%}.cutline{fill:#f3e8d2;stroke:#12110f;stroke-width:1.4;vector-effect:non-scaling-stroke}.ribline{fill:none;stroke:#a83a22;stroke-width:.9;vector-effect:non-scaling-stroke}
+.big{display:inline-flex;align-items:center;justify-content:center;min-height:52px;padding:0 24px;background:var(--ink);color:var(--bg)}.big:hover{opacity:.86}.big.o{background:none;color:inherit;border:1px solid currentColor}.big:disabled{opacity:.5}
+@media(max-width:760px){#figs{grid-template-columns:1fr 1fr;row-gap:24px}.two{grid-template-columns:minmax(0,1fr)}#pat{height:380px}}
+</style>
+<section id="spec" class="view band dark" hidden><h2>Materials for <span class="lampname"></span></h2><div id="figs"></div>
+ <div class="two"><div><table id="bill"><tbody></tbody></table><ul id="chk"></ul></div>
+ <div><h3>Paper strip and mould plate</h3><p class="hint" style="margin-bottom:14px">Dark lines are cuts. Red lines mark the ribs and their notches.</p><div id="pat"></div><div class="acts" style="margin-top:14px"><button class="big" id="svgx" style="text-decoration:none">Download 1:1 pattern</button></div><p class="hint" id="pnote"></p></div></div>
+</section>
+
+<style>
+#docs:not([hidden]){display:flex;flex-direction:column;gap:18px;padding-bottom:18px;overflow:hidden}#docs .top{display:flex;flex-wrap:wrap;gap:10px 28px;align-items:center}#docs .top h2{margin-right:auto}#dmode,#dink,#docs .go{display:flex;gap:6px;align-items:center}#dmode button{min-height:44px;padding:0 14px;border:1px solid var(--line)}#dmode button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--bg)}#dink button{width:44px;height:44px;border-radius:50%;border:8px solid var(--bg);box-shadow:inset 0 0 0 1px #8a7d6c}#dink button[aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--bg),0 0 0 1.5px var(--ink)}#docs .big{min-height:44px;padding:0 18px}
+#sheets{flex:1;min-height:0;container-type:size;overflow:auto;display:flex;gap:20px;cursor:zoom-in;scrollbar-width:thin;scrollbar-color:#8a7d6c88 transparent}#sheets div{flex:none;margin:auto;width:min((100cqw - 42px)/3,100cqh*.707)}#sheets svg{display:block;width:100%;height:auto}#sheets.zoom{cursor:zoom-out;display:block}#sheets.zoom div{width:min(100%,1000px);margin:0 auto 20px}#dmsg{color:var(--glow);font-size:15px}
+@media(max-width:860px){#docs .top h2{width:100%}#sheets:not(.zoom){scroll-snap-type:x mandatory}#sheets:not(.zoom) div{width:min(86cqw,100cqh*.707);scroll-snap-align:center}}
+</style>
+<section id="docs" class="view band dark" hidden><div class="top"><h2>Documentation for <span class="lampname"></span></h2><div id="dmode" role="group" aria-label="Contents"></div><div id="dink" role="group" aria-label="Ink colour"></div><div class="go"><button class="big" id="dpdf">Download PDF</button><button class="big o" id="dsvg">SVG</button></div><span id="dmsg" role="status"></span></div>
+ <div id="sheets" tabindex="0" aria-label="Sheets"></div></section>
+
+
+
+<style>
+#story .lead{font:400 clamp(22px,2.3vw,30px)/1.32 var(--serif);max-width:30em;margin-top:22px}
+#story .two p+p{margin-top:14px}#story .two p{max-width:62ch}
+#steps{list-style:none;padding:0;margin:52px 0 0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:26px 5px}#steps svg{display:block;width:100%;aspect-ratio:1;background:#e9dfcd}#steps h3{margin:14px 0 6px;font-size:20px}#steps p{font-size:15px;padding-right:14px}
+#why{margin-top:60px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:28px}#why div{border-top:1px solid var(--ink);padding-top:12px}#why p{font-size:15.5px;margin-top:8px}
+@media(max-width:900px){#steps{grid-template-columns:1fr 1fr}#why{grid-template-columns:1fr 1fr}}@media(max-width:520px){#why{grid-template-columns:1fr}}
+footer{border-top:1px solid var(--line);margin-top:44px;padding-top:20px;font-size:14px;color:var(--mute);display:grid;gap:8px}
+</style>
+<section id="story" class="view band" hidden><h2>How a paper lantern became sculpture</h2>
+ <p class="lead">In 1951 the sculptor Isamu Noguchi came to Gifu, a Japanese town of lantern and umbrella makers. He joined their old craft to the electric bulb and to free sculptural form.</p>
+ <div class="two"><div><p>It began with a practical question. The mayor hoped to sell lanterns to decorators abroad, and Noguchi’s advice was to make them modern. He named the series Akari, a Japanese word for light.</p><p>Praise was slow to come. To the local press the first lamps were just misshapen lanterns.</p></div>
+ <div><p>The family has since grown past one hundred designs, from 24 to 290 cm tall. The Ozeki workshop in Gifu still builds them by hand.</p><p>In 1986 Noguchi brought them to Venice, as part of the American exhibition at the Art Biennale.</p></div></div>
+ <ol id="steps"></ol>
+ <div id="why"><div><h3>Light</h3><p>Paper fibres scatter light in every direction. The bright point of the bulb becomes a large soft surface, so it does not dazzle.</p></div><div><h3>Form</h3><p>Bamboo pushes outward while paper pulls inward. Together they are stiff, although each one bends easily on its own.</p></div><div><h3>Folding</h3><p>The ribs run across the height and only paper connects them. It creases between them, and the shade collapses into a flat disc.</p></div><div><h3>Heat</h3><p>Openings at the top and bottom let air pass through. Keep them clear and use an LED bulb.</p></div></div>
+<footer><span>Sources: <a href="https://www.dezeen.com/2024/10/14/isamu-noguchis-akari-lamps-ephemeral-mid-century-modern/">Dezeen</a>, <a href="https://shop.noguchi.org/collections/akari-light-sculptures">The Noguchi Museum Shop</a>, <a href="https://www.vitra.com/en-dk/magazine/details/handcrafted-fabrication-of-the-akari-light-sculptures">Vitra</a>.</span><span>A study project, not affiliated with The Noguchi Museum, Ozeki or Vitra. The forms in the library are original and do not copy Akari models. Material quantities are estimates, so test the pattern on scrap paper before cutting.</span></footer>
+</section>
+</main>
+
+<script type="module" src="app.js"></script>
+</body></html>
