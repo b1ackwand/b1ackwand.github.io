@@ -110,7 +110,7 @@ function bakeColor(cv, S, G, size) {
   if (p.print === 'brush') { const n = 5; for (let i = 0; i < n; i++) { const x = (i + .5) / n * size, w = size / n * p.size * .8; g.beginPath(); g.moveTo(x - w * .5, size * .08); g.bezierCurveTo(x + w, size * .3, x - w * 1.4, size * .65, x + w * .1, size * .93); g.bezierCurveTo(x + w * .2, size * .7, x + w * 1.9, size * .3, x + w * .5, size * .06); g.fill(); } }
   g.globalAlpha = 1;
 }
-const GAIN = { value: new THREE.Vector2(.85, 1.4) }, FAC = { value: 2.7 }; // насколько заметно разные грани светятся по-разному
+const GAIN = { value: new THREE.Vector3(.72, 1.7, .55) }, FAC = { value: 2.7 }; // насколько заметно разные грани светятся по-разному
 const scanU = { tSA: { value: null }, tSN: { value: null }, uScan: { value: new THREE.Vector3() } }; // свой скан бумаги, загруженный пользователем
 const arr = (f, d) => E.FOLDS.map(x => { const v = f(x); return d ? v.toFixed(5) : `vec3(${v.map(z => z.toFixed(5))})`; }).join(','), NF = E.FOLDS.length;
 const PAPER_K = '\n#define PAPER_R .44\n#define PAPER_T .52\n';
@@ -128,7 +128,7 @@ function paperMaterial() {
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, m.userData.u, bakeU);
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aP,aG,aQ,aW,aK;attribute vec3 aF,aN0;centroid varying vec4 vS;centroid varying vec3 vOb,vOn,vF;centroid varying vec3 vPu;' + BAKE_VERT).replace('#include <begin_vertex>', '#include <begin_vertex>\nvS=vec4(aP,aG,aQ,aW);vOb=position;vOn=aN0;vF=aF;vPu=vec3(uv,aK);if(uBakeP>0.)bakeFetch();');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uLit;uniform vec2 uRib,uFold,uTile,uSTile;uniform vec3 uScan;uniform sampler2D tFibre,tSA,tSN;uniform float uLap,uNorm,uFib,uBakeP,uFac;uniform vec2 uGain;uniform vec3 uBulb[3];uniform int uBn;centroid varying vec4 vS,vDA,vDB;centroid varying vec3 vOb,vOn,vF,vEA,vEB;centroid varying vec3 vPu;' + PAPER_K + FOLD_GLSL + AIM)
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uLit;uniform vec2 uRib,uFold,uTile,uSTile;uniform vec3 uScan;uniform sampler2D tFibre,tSA,tSN;uniform float uLap,uNorm,uFib,uBakeP,uFac;uniform vec3 uGain;uniform vec3 uBulb[3];uniform int uBn;centroid varying vec4 vS,vDA,vDB;centroid varying vec3 vOb,vOn,vF,vEA,vEB;centroid varying vec3 vPu;' + PAPER_K + FOLD_GLSL + AIM)
       .replace('#include <map_fragment>', `#include <map_fragment>
         float rd=abs(fract(vS.x+.5)-.5)*vS.y, rf=max(fwidth(vS.x)*vS.y,.012), rw=uRib.x*.5;
         float rib=(1.-smoothstep(max(0.,rw-rf),rw+rf+.05,rd))*min(1.,uRib.x/rf)*uRib.y;
@@ -146,12 +146,12 @@ function paperMaterial() {
         vec3 paperN=normalize(nb-(crs-nb*dot(crs,nb)));
         normal=normalize((viewMatrix*vec4(paperN,0.)).xyz)*faceDirection;`)
       .replace('#include <emissivemap_fragment>', `float lum=0.,mu=abs(dot(normal,normalize(vViewPosition)));for(int i=0;i<3;i++){if(i>=uBn)break;vec3 q=vOb-uBulb[i];float d2=dot(q,q)+.0016;lum+=(.3+.7*max(0.,dot(paperN,q)/sqrt(d2)))/d2;}
-        vec3 bd=normalize(vOb-uBulb[0]);lum=(.16+.84*min(2.8,pow(lum*uNorm,1.05)))*(.35+.75*mu)*clamp(1.+uFac*.7*(dot(bd,paperN)-dot(bd,nb)),.35,1.7)*(1.-min(.6,line*uGain.y));
+        vec3 bd=normalize(vOb-uBulb[0]);lum=(.16+.84*min(2.8,pow(lum*uNorm,1.05)))*(.35+.75*mu)*clamp(1.+uFac*.7*(dot(bd,paperN)-dot(bd,nb))+uGain.z*dot(paperN-nb,vec3(-.45,.75,.48)),.35,1.7)*(1.-min(.6,line*uGain.y));
         totalEmissiveRadiance=uLit*lum*dens*pow(paperCol,vec3(1.9))*(1.-.95*rib)*(1.-.3*lap)*(1.-uBakeP);`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         if(uBakeP>0.){bool outer=gl_FrontFacing;vec3 ea=aim(vEA,vDA,paperN,nb),eb=aim(vEB,vDB,-paperN,-nb);
           vec3 tr=PAPER_T*pow(paperCol,vec3(1.25))*dens*(1.-.85*rib)*(1.-.3*lap)*(1.-min(.6,line*uGain.y))*(.45+.65*mu)*uGain.x,re=diffuseColor.rgb*PAPER_R;
-          vec3 dir=vDB.xyz+vec3(0.,1e-5,0.);float fac=clamp(1.+uFac*(dot(normalize(dir),-paperN)-dot(normalize(dir),-nb)),.3,1.9);
+          vec3 dir=vDB.xyz+vec3(0.,1e-5,0.);float fac=clamp(1.+uFac*(dot(normalize(dir),-paperN)-dot(normalize(dir),-nb))+uGain.z*dot(paperN-nb,vec3(-.45,.75,.48)),.3,1.9);
           vec3 o=((outer?ea:eb*uGain.x*.7)*re+(outer?eb:ea)*tr*fac)/PI;float ol=lmv(o);o*=ol>.55?(.55+(ol-.55)/(1.+(ol-.55)*.8))/ol:1.;
           reflectedLight.directDiffuse*=1.-uBakeP;reflectedLight.indirectDiffuse=mix(reflectedLight.indirectDiffuse,o,uBakeP);reflectedLight.directSpecular*=1.-uBakeP;reflectedLight.indirectSpecular*=1.-.7*uBakeP;}`);
   };
@@ -243,7 +243,7 @@ let bake = null, bakeGeo = '', bakeLook = '', bakeWait = 0, bakeFade = 0;
 const PTL = { bulb: 5.6, room: 1, first: 8 };
 function bakeLights() { // линейные множители: пересчёт не нужен
   const c = kelvin(S.bulb.K), I = glowT * V.power * PTL.bulb * lamp.paper.userData.u.uNorm.value * (1 + S.paper.crumple * .3);
-  bakeU.uTint.value.set(c.r, c.g ** .85, c.b ** .8).multiplyScalar(I); bakeU.uRoom.value = PTL.room * V.room * (1.55 - .75 * glowT) * 2 + .05;
+  bakeU.uTint.value.set(c.r, c.g ** .78, c.b ** .68).multiplyScalar(I); bakeU.uRoom.value = PTL.room * V.room * (1.55 - .75 * glowT) * 2 + .05;
 }
 const bakeSay = () => { const b = $('modes').querySelector('[data-a=pt] span'); if (b) b.style.backgroundSize = `${V.pt && bake ? bake.n / bake.max * 100 : 0}% 1px`; }; // подчёркивание заполняется по мере накопления
 function bakeTick(now) {
