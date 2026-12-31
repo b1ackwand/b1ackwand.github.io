@@ -110,7 +110,7 @@ function bakeColor(cv, S, G, size) {
   if (p.print === 'brush') { const n = 5; for (let i = 0; i < n; i++) { const x = (i + .5) / n * size, w = size / n * p.size * .8; g.beginPath(); g.moveTo(x - w * .5, size * .08); g.bezierCurveTo(x + w, size * .3, x - w * 1.4, size * .65, x + w * .1, size * .93); g.bezierCurveTo(x + w * .2, size * .7, x + w * 1.9, size * .3, x + w * .5, size * .06); g.fill(); } }
   g.globalAlpha = 1;
 }
-const GAIN = { value: new THREE.Vector3(.62, 1.7, .6) }, FAC = { value: 2.7 }; // насколько заметно разные грани светятся по-разному
+const GAIN = { value: new THREE.Vector3(.36, 2.2, 1.6) }, FAC = { value: 1.7 }; // насколько заметно разные грани светятся по-разному
 const scanU = { tSA: { value: null }, tSN: { value: null }, uScan: { value: new THREE.Vector3() } }; // свой скан бумаги, загруженный пользователем
 const arr = (f, d) => E.FOLDS.map(x => { const v = f(x); return d ? v.toFixed(5) : `vec3(${v.map(z => z.toFixed(5))})`; }).join(','), NF = E.FOLDS.length;
 const PAPER_K = '\n#define PAPER_R .44\n#define PAPER_T .52\n';
@@ -301,11 +301,11 @@ const CT = {
     sg('stand.kind', 'Base', { wire: 'Wire legs', wood: 'Wooden legs', post: 'Pole', cross: 'Cross', none: 'No base' }, lampOnly), sl('stand.h', 'Base height', 2, 140, 1, 'cm', s => lampOnly(s) && s.stand.kind !== 'none'), sl('stand.n', 'Legs', 3, 6, 1, '', st('wire', 'wood')), sl('stand.splay', 'Splay', -4, 30, .5, 'cm', st('wire', 'wood', 'cross')), sl('stand.d', 'Thickness', 2, 30, 1, 'mm', s => lampOnly(s) && s.stand.kind !== 'none'),
     sg('stand.mat', 'Material', { black: 'Black', white: 'White', brass: 'Brass', wood: 'Light wood', dark: 'Dark wood' }, s => lampOnly(s) && s.stand.kind !== 'none'), sg('stand.shape', 'Foot', { disc: 'Disc', dome: 'Dome', drum: 'Block', stone: 'Stone' }, st('post')), sl('stand.base', 'Foot diameter', 8, 50, 1, 'cm', st('post')), { t: 'hr' },
     sg('cord.on', 'Cord', { true: 'Yes', false: 'No' }), sl('cord.len', 'Length along the floor', 60, 400, 10, 'cm', s => lampOnly(s) && s.cord.on), sw('cord.color', 'Cord colour', ['#1c1b1a', '#efe9dc', '#a87f45', '#a83a22'], s => s.cord.on)],
-  light: [sg('bulb.shape', 'Bulb', { a60: 'Pear', globe: 'Globe', candle: 'Candle' }), sl('bulb.n', 'Quantity', 1, 3, 1), sl('bulb.K', 'Colour temperature', 2200, 5000, 100, 'K'), sl('v.power', 'Brightness on screen', .15, 1.4, .01, '%', null, pct), { t: 'hr' }, sg('v.set', 'Setting', { room: 'Room', studio: 'Studio' }), sl('v.room', 'Room light', 0, 1, .01, '%', null, pct), V.set === 'room' ? sw('v.wall', 'Wall', ['#d8cfc0', '#a9a08f', '#8c6f5a', '#6f7564', '#5b5550']) : sw('v.bg', 'Backdrop', ['#5d3f2d', '#cbc3b4', '#383531', '#6d6a55', '#7d3f2e'])]
+  light: [sg('bulb.shape', 'Bulb', { a60: 'Pear', globe: 'Globe', candle: 'Candle' }), sl('bulb.n', 'Quantity', 1, 3, 1), sl('bulb.K', 'Colour temperature', 2200, 5000, 100, 'K'), sl('v.power', 'Brightness on screen', .15, 1.4, .01, '%', null, pct), { t: 'hr' }, sg('v.set', 'Setting', { room: 'Room', studio: 'Studio' }), sl('v.room', 'Room light', 0, 1, .01, '%', null, pct), sw('v.wall', 'Wall', ['#d8cfc0', '#a9a08f', '#8c6f5a', '#6f7564', '#5b5550'], () => V.set === 'room'), sw('v.bg', 'Backdrop', ['#5d3f2d', '#cbc3b4', '#383531', '#6d6a55', '#7d3f2e'], () => V.set === 'studio')]
 };
 const get = p => p === '@H' ? extent(S).H : p === '@D' ? extent(S).rMax * 2 : p.startsWith('v.') ? V[p.slice(2)] : path(S, p);
 function setv(p, v, fast) {
-  if (p.startsWith('v.')) { V[p.slice(2)] = v; store.set('view', V); lights(); if (p === 'v.scan') scanTile(lamp); dirty = true; return; }
+  if (p.startsWith('v.')) { V[p.slice(2)] = v; store.set('view', V); lights(); if (p === 'v.scan') scanTile(lamp); if (p === 'v.set') panel(); dirty = true; return; }
   if (p === '@H') { const e = extent(S), k = v / e.H; S.pts.forEach(q => q.y = (q.y - e.yMin) * k); } else if (p === '@D') { const k = v / (extent(S).rMax * 2); S.pts.forEach(q => q.r = Math.max(1, q.r * k)); } else put(S, p, v);
   refresh(fast);
 }
