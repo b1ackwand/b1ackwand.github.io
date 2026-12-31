@@ -110,7 +110,7 @@ function bakeColor(cv, S, G, size) {
   if (p.print === 'brush') { const n = 5; for (let i = 0; i < n; i++) { const x = (i + .5) / n * size, w = size / n * p.size * .8; g.beginPath(); g.moveTo(x - w * .5, size * .08); g.bezierCurveTo(x + w, size * .3, x - w * 1.4, size * .65, x + w * .1, size * .93); g.bezierCurveTo(x + w * .2, size * .7, x + w * 1.9, size * .3, x + w * .5, size * .06); g.fill(); } }
   g.globalAlpha = 1;
 }
-const GAIN = { value: new THREE.Vector3(.72, 1.7, .55) }, FAC = { value: 2.7 }; // насколько заметно разные грани светятся по-разному
+const GAIN = { value: new THREE.Vector3(.62, 1.7, .6) }, FAC = { value: 2.7 }; // насколько заметно разные грани светятся по-разному
 const scanU = { tSA: { value: null }, tSN: { value: null }, uScan: { value: new THREE.Vector3() } }; // свой скан бумаги, загруженный пользователем
 const arr = (f, d) => E.FOLDS.map(x => { const v = f(x); return d ? v.toFixed(5) : `vec3(${v.map(z => z.toFixed(5))})`; }).join(','), NF = E.FOLDS.length;
 const PAPER_K = '\n#define PAPER_R .44\n#define PAPER_T .52\n';
@@ -189,7 +189,7 @@ class Lamp {
     const P = G.sh.P, per = P.rMax * 6.283, u = this.paper.userData.u, k = JSON.stringify([S.paper.color, S.paper.print, S.paper.ink, S.paper.size, per | 0, P.L | 0]);
     if (k !== this.key && q === 1) { this.key = k; bakeColor(this.cv, S, G, tex); this.map?.dispose(); this.map = new THREE.CanvasTexture(this.cv); this.map.colorSpace = THREE.SRGBColorSpace; this.map.wrapS = THREE.RepeatWrapping; this.map.anisotropy = 8; const had = !!this.paper.map; this.paper.map = this.map; if (!had) this.paper.needsUpdate = true; }
     u.uTile.value.set(Math.max(1, Math.round(per / TILE)), Math.max(.3, P.L / TILE)); u.uFib.value = S.paper.fiber * 2.6;
-    u.uRib.value.set(G.rb.count ? S.ribs.d / 10 : 0, S.ribs.dark); u.uLap.value = S.paper.lap / 10; u.uFold.value.set(S.paper.fold, S.paper.crumple * 2.3 * Math.min(1, 2.2 * E.clamp(P.rMax / 9, .6, 4) / S.paper.fold)); this.per = per; scanTile(this);
+    u.uRib.value.set(G.rb.count ? S.ribs.d / 10 : 0, S.ribs.dark); u.uLap.value = S.paper.lap / 10; u.uFold.value.set(S.paper.fold, S.paper.crumple * 2.3 * Math.min(1, 2.2 * E.clamp(P.rMax / 9, .6, 4) / S.paper.fold) ** .3); this.per = per; scanTile(this);
     MAT.cord.color.set(S.cord.color); MAT.cordparts.color.set(S.cord.color);
     this.group.position.y = S.type === 'ceiling' ? (P.H + S.drop) * CM + .62 : 0;
     return G;

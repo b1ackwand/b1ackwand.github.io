@@ -415,7 +415,7 @@ export const DEF = {
   name: 'Lamp', type: 'table', drop: 60, pts: [],
   sec: { kind: 'round', n: 6, soft: .3, oval: 1, twist: 0, bend: 0, wave: 0 },
   ribs: { mode: 'spiral', gap: 1.6, d: 1.6, dark: .6 },
-  paper: { color: '#f6efe0', crumple: .25, fold: 5, sag: .5, strips: 12, lap: 5, gsm: 40, sheetW: 63, sheetL: 93, fiber: .5, print: 'none', ink: '#b8402a', size: .4 },
+  paper: { color: '#f6efe0', crumple: .25, fold: 4, sag: .5, strips: 12, lap: 5, gsm: 40, sheetW: 63, sheetL: 93, fiber: .5, print: 'none', ink: '#b8402a', size: .4 },
   stand: { kind: 'wire', h: 8, n: 3, splay: 3, d: 4, mat: 'black', base: 18, shape: 'disc' },
   cord: { on: true, len: 180, color: '#1c1b1a' }, bulb: { shape: 'a60', n: 1, K: 2700 }
 };
