@@ -6,6 +6,8 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { PathTracer } from './pt.js';
 import * as E from './engine.js';
 import * as D from './docs.js';
 
@@ -23,7 +25,7 @@ function sane(o) {
   merge(s, o); s.pts = pts; s.name = s.name.slice(0, 40); return s;
 }
 let S = sane(store.get('current')) || clone(E.PRESETS[0]);
-const V = Object.assign({ on: true, mode: 'lamp', dims: false, room: .35, bg: '#5d3f2d', power: 1, tab: 'form' }, store.get('view', {}));
+const V = Object.assign({ on: true, mode: 'lamp', dims: false, room: .35, bg: '#5d3f2d', power: 1, tab: 'form', pt: !matchMedia('(pointer:coarse)').matches }, store.get('view', {}));
 let undo = [], redo = [], last = JSON.stringify(S);
 function commit() { const j = JSON.stringify(S); if (j === last) return; undo.push(last); if (undo.length > 80) undo.shift(); redo = []; last = j; store.set('current', S); bars(); }
 function travel(a, b) { if (!a.length) return; b.push(last); last = a.pop(); S = JSON.parse(last); store.set('current', S); sel = -1; panel(); refresh(); bars(); }
@@ -41,7 +43,7 @@ const wallMat = new THREE.MeshStandardMaterial({ roughness: .96, side: THREE.Dou
 { const p = []; for (let i = 0; i <= 14; i++) p.push(new THREE.Vector2(.001 + i * .43, 0)); for (let i = 1; i <= 24; i++) { const a = i / 24 * Math.PI / 2; p.push(new THREE.Vector2(6 + 3 * Math.sin(a), 3 - 3 * Math.cos(a))); } p.push(new THREE.Vector2(9, 12)); const w = new THREE.Mesh(new THREE.LatheGeometry(p, 72), wallMat); w.receiveShadow = true; scene.add(w); }
 const lampLights = Array.from({ length: 3 }, (_, i) => { const l = new THREE.PointLight('#fff', 0, 0, 2); if (!i) { l.castShadow = true; l.shadow.mapSize.set(1024, 1024); l.shadow.radius = 5; l.shadow.bias = -.002; l.shadow.camera.near = .02; l.shadow.camera.far = 16; } scene.add(l); return l; });
 const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }), composer = new EffectComposer(renderer, target);
-const bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), .22, .75, .82); composer.addPass(new RenderPass(scene, cam)); composer.addPass(bloom); composer.addPass(new OutputPass());
+const bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), .22, .75, .82); const rasterPass = new RenderPass(scene, cam); composer.addPass(rasterPass); composer.addPass(bloom); composer.addPass(new OutputPass());
 
 /* ---- материалы ---- */
 const std = (color, roughness, metalness = 0, o = {}) => new THREE.MeshStandardMaterial({ color, roughness, metalness, ...o });
@@ -54,15 +56,36 @@ let seed = 1; const rnd = () => (seed = (seed * 16807) % 2147483647) / 214748364
   const c = grain(256, 1024, (g, w, h) => { seed = 7; g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); for (let i = 0; i < 260; i++) { const x = rnd() * w; g.strokeStyle = `rgba(70,35,10,${.03 + rnd() * .12})`; g.lineWidth = .6 + rnd() * 2.4; g.beginPath(); g.moveTo(x, 0); g.bezierCurveTo(x + rnd() * 14 - 7, h * .3, x + rnd() * 14 - 7, h * .7, x, h); g.stroke(); } });
   const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.repeat.set(1, .4); MAT.wood.map = MAT.dark.map = t;
 }
-// мелкий рельеф бумаги: бесшовная плитка из складок и волокон
-const BUMP = grain(1024, 1024, (g, n) => {
-  seed = 3; const im = g.createImageData(n, n), f = Array.from({ length: 22 }, (_, i) => { const m = i < 7 ? 3 : i < 15 ? 7 : 14; const an = i * 2.4 + rnd() * .5, l = m * (.6 + rnd() * .6); return [Math.round(Math.cos(an) * l) || 1, Math.round(Math.sin(an) * l) || 1, rnd(), i < 7 ? 1 : i < 15 ? .5 : .24]; });
-  const tri = x => Math.abs(x - Math.floor(x) - .5) * 4 - 1;
-  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const u = x / n + .012 * Math.sin(y / n * 12.566), v = y / n + .012 * Math.sin(x / n * 18.85); let h = 0, a = 0, b = 0; f.forEach((q, i) => { const t = tri(u * q[0] + v * q[1] + q[2]) * q[3]; i % 3 === 0 ? a += t : i % 3 === 1 ? b += t : h += t; }); const z = E.clamp(128 + 26 * h + 30 * (Math.abs(a) - Math.abs(b)), 0, 255), k = (y * n + x) * 4; im.data[k] = im.data[k + 1] = im.data[k + 2] = z; im.data[k + 3] = 255; }
-  g.putImageData(im, 0, 0);
-  for (let i = 0; i < 900; i++) fibre(g, n, n, 26, `rgba(${rnd() > .5 ? '255,255,255' : '0,0,0'},.13)`, 1.1);
-});
-function fibre(g, w, h, len, st, lw) { let x = rnd() * w, y = rnd() * h, a = rnd() * 6.28; g.strokeStyle = st; g.lineWidth = lw; const dx = [0], dy = [0]; for (let i = 0; i < 5; i++) { a += (rnd() - .5) * 1.1; dx.push(dx[i] + Math.cos(a) * len / 3); dy.push(dy[i] + Math.sin(a) * len / 3); } for (const ox of [0, -w, w]) { if (ox && x > 90 && x < w - 90) continue; g.beginPath(); g.moveTo(x + ox, y); for (let i = 1; i < 5; i += 2) g.quadraticCurveTo(x + ox + dx[i], y + dy[i], x + ox + dx[i + 1], y + dy[i + 1]); g.stroke(); } }
+/* Деталь бумаги: плитка TILE см. Рельеф из плоских граней с резкими сгибами, отдельно плотность волокон на просвет. */
+const TILE = 34, RN = 1024;
+const RELIEF = (() => { // высота в сантиметрах, бесшовная
+  const h = new Float32Array(RN * RN); seed = 11;
+  for (const [cells, amp] of [[7, .3], [17, .26], [41, .13]]) {
+    const mk = () => Float32Array.from({ length: cells * cells * 3 }, rnd), A = mk(), B = mk(), c = TILE / cells, k = cells / RN;
+    const best = (T, x, y) => { const X = Math.floor(x), Y = Math.floor(y); let m = 9; for (let j = -1; j < 2; j++) for (let i = -1; i < 2; i++) { const q = ((Y + j + cells) % cells * cells + (X + i + cells) % cells) * 3, dx = X + i + T[q] - x, dy = Y + j + T[q + 1] - y, d = dx * dx + dy * dy + T[q + 2] * .3; if (d < m) m = d; } return m; };
+    for (let y = 0; y < RN; y++) for (let x = 0; x < RN; x++) h[y * RN + x] += c * amp * (best(A, x * k, y * k) - best(B, x * k, y * k));
+  }
+  return h;
+})();
+const reliefMap = (() => { // R,G: уклон, B: сгиб
+  const d = new Uint8Array(RN * RN * 4), px = TILE / RN, at = (x, y) => RELIEF[(y & RN - 1) * RN + (x & RN - 1)];
+  for (let y = 0; y < RN; y++) for (let x = 0; x < RN; x++) {
+    const c = at(x, y), l = at(x - 1, y), r = at(x + 1, y), u = at(x, y - 1), v = at(x, y + 1), i = (y * RN + x) * 4;
+    d[i] = E.clamp(128 + (r - l) / px * 40, 0, 255); d[i + 1] = E.clamp(128 + (v - u) / px * 40, 0, 255);
+    d[i + 2] = E.clamp(Math.hypot(l + r - 2 * c, u + v - 2 * c) / px * 330, 0, 255); d[i + 3] = 255;
+  }
+  const t = new THREE.DataTexture(d, RN, RN); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true; return t;
+})();
+function fibre(g, w, h, len, st, lw, bend = .9) { let x = rnd() * w, y = rnd() * h, a = rnd() * 6.28; g.strokeStyle = st; g.lineWidth = lw; const dx = [0], dy = [0]; for (let i = 0; i < 6; i++) { a += (rnd() - .5) * bend; dx.push(dx[i] + Math.cos(a) * len / 6); dy.push(dy[i] + Math.sin(a) * len / 6); } for (const ox of x < len ? [0, w] : x > w - len ? [0, -w] : [0]) for (const oy of y < len ? [0, h] : y > h - len ? [0, -h] : [0]) { g.beginPath(); g.moveTo(x + ox, y + oy); for (let i = 1; i < 6; i += 2) g.quadraticCurveTo(x + ox + dx[i], y + oy + dy[i], x + ox + dx[i + 1], y + oy + dy[i + 1]); g.stroke(); } }
+// волокна васи: облачная неравномерность листа, густая сетка тонких коротких волокон и немного длинных нитей
+const fibreMap = (() => {
+  const n = 2048, m = 256, cl = grain(m, m, (g) => { seed = 17; const im = g.createImageData(m, m), oct = [[9, .5], [21, .32], [47, .2]].map(([c, a]) => [c, a, Float32Array.from({ length: c * c }, rnd)]);
+    for (let y = 0; y < m; y++) for (let x = 0; x < m; x++) { let v = 0; for (const [c, a, T] of oct) { const fx = x / m * c, fy = y / m * c, X = Math.floor(fx), Y = Math.floor(fy); let u = fx - X, w = fy - Y; u = u * u * (3 - 2 * u); w = w * w * (3 - 2 * w); const q = (i, j) => T[(Y + j) % c * c + (X + i) % c]; v += a * ((q(0, 0) * (1 - u) + q(1, 0) * u) * (1 - w) + (q(0, 1) * (1 - u) + q(1, 1) * u) * w - .5); } const i = (y * m + x) * 4; im.data[i] = im.data[i + 1] = im.data[i + 2] = 128 + 62 * v; im.data[i + 3] = 255; } g.putImageData(im, 0, 0); });
+  const c = grain(n, n, g => { g.imageSmoothingQuality = 'high'; g.drawImage(cl, 0, 0, n, n); seed = 5; const cm = n / TILE;
+    for (let i = 0; i < 15000; i++) fibre(g, n, n, (.25 + rnd() * .9) * cm, rnd() > .5 ? `rgba(255,255,255,${.04 + rnd() * .1})` : `rgba(0,0,0,${.04 + rnd() * .1})`, .7 + rnd() * .7);
+    for (let i = 0; i < 260; i++) fibre(g, n, n, (1.2 + rnd() * 2) * cm, `rgba(0,0,0,${.07 + rnd() * .12})`, .8 + rnd() * .6, 1.5); });
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; return t;
+})();
 // цвет бумаги запекается в развёртку 0..1, его же получает экспорт
 function bakeColor(cv, S, G, size) {
   cv.width = cv.height = size; const g = cv.getContext('2d'), L = G.sh.P.L, per = G.sh.P.rMax * Math.PI * 2, kx = size / per, ky = size / L, p = S.paper;
@@ -74,25 +97,34 @@ function bakeColor(cv, S, G, size) {
   if (p.print === 'band') { const h = size * p.size * .5; g.fillRect(0, size / 2 - h / 2, size, h); }
   if (p.print === 'sun') { const r = p.size * Math.min(L, per / 2) * .5; g.beginPath(); g.ellipse(size * .25, size * .5, r * kx, r * ky, 0, 0, 7); g.fill(); }
   if (p.print === 'brush') { const n = 5; for (let i = 0; i < n; i++) { const x = (i + .5) / n * size, w = size / n * p.size * .8; g.beginPath(); g.moveTo(x - w * .5, size * .08); g.bezierCurveTo(x + w, size * .3, x - w * 1.4, size * .65, x + w * .1, size * .93); g.bezierCurveTo(x + w * .2, size * .7, x + w * 1.9, size * .3, x + w * .5, size * .06); g.fill(); } }
-  g.globalAlpha = 1; seed = 5; const n = Math.round(p.fiber * per * L * .5 + 40), q = Math.min(1, 9000 / n);
-  g.save(); for (let i = 0; i < n * q; i++) { const lt = rnd() > .45; fibre(g, size, size, (1 + rnd() * 2.6) * (kx + ky) / 2, lt ? `rgba(255,252,240,${.12 + rnd() * .25})` : `rgba(120,80,36,${.08 + rnd() * .26})`, (.02 + rnd() * .05) * (kx + ky) / 2 + .3); } g.restore();
+  g.globalAlpha = 1;
 }
+// общий для быстрого вида и трассировки код: рельеф и плотность бумаги
+const PAPER_GLSL = `
+uniform sampler2D tRelief,tFibre;uniform vec2 uTile;uniform float uCr,uFib;
+vec3 paperSlope(vec2 uv){vec3 t=texture2D(tRelief,uv*uTile).rgb;return vec3((t.rg*255.-128.)/80.*uCr,t.b*uCr);}
+float paperDensity(vec2 uv,float crease){float f=texture2D(tFibre,uv*uTile).r-.5;return clamp(1.+f*uFib-crease*.5,.3,1.6);}
+vec3 paperNormal(vec3 n,vec2 sl){vec3 t=cross(n,vec3(0.,1.,0.));float l=length(t);if(l<.02)return n;t/=l;vec3 b=cross(t,n);return normalize(n-t*sl.x-b*sl.y);}
+`;
 function paperMaterial() {
   const m = new THREE.MeshStandardMaterial({ roughness: .93, side: THREE.DoubleSide, envMapIntensity: .55 }); m.name = 'paper';
-  m.userData.u = { uLit: { value: new THREE.Color() }, uRib: { value: new THREE.Vector2() }, uLap: { value: .5 }, uCr: { value: 0 } };
+  m.userData.u = { uLit: { value: new THREE.Color() }, uRib: { value: new THREE.Vector2() }, uLap: { value: .5 }, uCr: { value: 0 }, uFib: { value: 0 }, uTile: { value: new THREE.Vector2(1, 1) }, tRelief: { value: reliefMap }, tFibre: { value: fibreMap }, uBulb: { value: [0, 1, 2].map(() => new THREE.Vector3()) }, uBn: { value: 1 }, uNorm: { value: 1 } };
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, m.userData.u);
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aP,aG,aQ,aW,aGlow;varying vec4 vS;varying float vGl;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvS=vec4(aP,aG,aQ,aW);vGl=aGlow;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uLit;uniform vec2 uRib;uniform float uLap,uCr;varying vec4 vS;varying float vGl;')
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aP,aG,aQ,aW;varying vec4 vS;varying vec3 vOb,vOn;varying vec2 vPu;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvS=vec4(aP,aG,aQ,aW);vOb=position;vOn=normal;vPu=uv;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uLit;uniform vec2 uRib;uniform float uLap,uNorm;uniform vec3 uBulb[3];uniform int uBn;varying vec4 vS;varying vec3 vOb,vOn;varying vec2 vPu;' + PAPER_GLSL)
       .replace('#include <map_fragment>', `#include <map_fragment>
         float rd=abs(fract(vS.x+.5)-.5)*vS.y, rf=max(fwidth(vS.x)*vS.y,.012), rw=uRib.x*.5;
-        float rib=(1.-smoothstep(max(0.,rw-rf),rw+rf,rd))*min(1.,uRib.x/rf)*uRib.y;
+        float rib=(1.-smoothstep(max(0.,rw-rf),rw+rf+.05,rd))*min(1.,uRib.x/rf)*uRib.y;
         float sd=abs(fract(vS.z+.5)-.5)*vS.w, sf=max(fwidth(vS.z)*vS.w,.012);
         float lap=1.-smoothstep(uLap*.5-sf,uLap*.5+sf,sd);
-        vec3 paperCol=diffuseColor.rgb;
-        diffuseColor.rgb*=1.-.3*rib; diffuseColor.rgb*=1.-.035*lap;`)
-      .replace('#include <emissivemap_fragment>', `float ndv=abs(dot(normal,normalize(vViewPosition)));float bh=texture2D(bumpMap,vBumpMapUv).r;float vein=mix(1.,clamp(.35+1.3*bh,.45,1.35),uCr);
-        totalEmissiveRadiance=uLit*vGl*vein*mix(.55,1.,ndv)*pow(paperCol,vec3(1.9))*(1.-.95*rib)*(1.-.3*lap);`);
+        vec3 paperCol=diffuseColor.rgb, slope=paperSlope(vPu); float dens=paperDensity(vPu,slope.z);
+        diffuseColor.rgb*=(1.-.16*rib)*(1.-.03*lap)*mix(1.,dens,.12);`)
+      .replace('#include <normal_fragment_maps>', `vec3 paperN=paperNormal(normalize(vOn),slope.xy);
+        normal=normalize((viewMatrix*vec4(paperN,0.)).xyz)*faceDirection;`)
+      .replace('#include <emissivemap_fragment>', `float lum=0.;for(int i=0;i<3;i++){if(i>=uBn)break;vec3 q=vOb-uBulb[i];float d2=dot(q,q)+.0016;lum+=(.3+.7*max(0.,dot(paperN,q)/sqrt(d2)))/d2;}
+        lum=(.16+.84*min(2.8,pow(lum*uNorm,1.05)))*(.35+.75*abs(dot(normal,normalize(vViewPosition))));
+        totalEmissiveRadiance=uLit*lum*dens*pow(paperCol,vec3(1.9))*(1.-.95*rib)*(1.-.3*lap);`);
   };
   return m;
 }
@@ -107,26 +139,26 @@ function toGeo(m) {
   return g;
 }
 function glow(geo, lights) {
-  const p = geo.attributes.position, n = geo.attributes.normal, a = new Float32Array(p.count); let sum = 0;
-  for (let i = 0; i < p.count; i++) { let e = 0; for (const l of lights) { const x = p.getX(i) - l[0] * CM, y = p.getY(i) - l[1] * CM, z = p.getZ(i) - l[2] * CM, d2 = x * x + y * y + z * z + .0016, d = Math.sqrt(d2), c = (x * n.getX(i) + y * n.getY(i) + z * n.getZ(i)) / d; e += (.3 + .7 * Math.max(0, c)) / d2; } a[i] = e; sum += e; }
-  const m = sum / p.count; for (let i = 0; i < a.length; i++) a[i] = .16 + .84 * Math.min(2.8, (a[i] / m) ** 1.05);
-  geo.setAttribute('aGlow', new THREE.BufferAttribute(a, 1));
+  const p = geo.attributes.position, n = geo.attributes.normal; let sum = 0;
+  for (let i = 0; i < p.count; i++) { let e = 0; for (const l of lights) { const x = p.getX(i) - l[0] * CM, y = p.getY(i) - l[1] * CM, z = p.getZ(i) - l[2] * CM, d2 = x * x + y * y + z * z + .0016, d = Math.sqrt(d2), c = (x * n.getX(i) + y * n.getY(i) + z * n.getZ(i)) / d; e += (.3 + .7 * Math.max(0, c)) / d2; } sum += e; }
+  return p.count / sum;
 }
 class Lamp {
-  constructor() { this.group = new THREE.Group(); this.paper = paperMaterial(); this.cv = document.createElement('canvas'); this.bump = new THREE.CanvasTexture(BUMP); this.bump.wrapS = this.bump.wrapT = THREE.RepeatWrapping; this.bump.anisotropy = 8; this.paper.bumpMap = this.bump; this.key = ''; }
+  constructor() { this.group = new THREE.Group(); this.paper = paperMaterial(); this.cv = document.createElement('canvas'); this.key = ''; }
   set(S, q, tex = 2048) {
+    const id = q === 1 && this === TH && JSON.stringify(S); if (id && id === this.id) return this.G; this.id = id; this.ver = (this.ver || 0) + 1;
     const G = this.G = E.build(S, q); this.S = S;
     for (const c of this.group.children) c.geometry.dispose(); this.group.clear();
     for (const m of G.meshes) {
       if (!m.pos.length) continue; const geo = toGeo(m); let mat = MAT[m.mat];
-      if (m.name === 'paper') { mat = this.paper; for (const k in m.attr) geo.setAttribute(k, new THREE.BufferAttribute(new Float32Array(m.attr[k]), 1)); glow(geo, G.lights); }
+      if (m.name === 'paper') { mat = this.paper; for (const k in m.attr) geo.setAttribute(k, new THREE.BufferAttribute(new Float32Array(m.attr[k]), 1)); const u = this.paper.userData.u; u.uNorm.value = glow(geo, G.lights); u.uBn.value = G.lights.length; G.lights.forEach((p, i) => u.uBulb.value[i].set(...p).multiplyScalar(CM)); }
       else if (!m.smooth) mat = mat.clone(), mat.flatShading = true;
       const o = new THREE.Mesh(geo, mat); o.name = m.name; o.receiveShadow = !['bulb', 'paper'].includes(m.name); o.castShadow = !['bulb', 'ribs', 'socket', 'frame'].includes(m.name); if (['paper', 'cord', 'cord_parts'].includes(m.name)) o.customDistanceMaterial = noPoint; this.group.add(o);
     }
-    const P = G.sh.P, per = P.rMax * 6.283, u = this.paper.userData.u, k = JSON.stringify([S.paper.color, S.paper.fiber, S.paper.print, S.paper.ink, S.paper.size, per | 0, P.L | 0]);
+    const P = G.sh.P, per = P.rMax * 6.283, u = this.paper.userData.u, k = JSON.stringify([S.paper.color, S.paper.print, S.paper.ink, S.paper.size, per | 0, P.L | 0]);
     if (k !== this.key && q === 1) { this.key = k; bakeColor(this.cv, S, G, tex); this.map?.dispose(); this.map = new THREE.CanvasTexture(this.cv); this.map.colorSpace = THREE.SRGBColorSpace; this.map.wrapS = THREE.RepeatWrapping; this.map.anisotropy = 8; const had = !!this.paper.map; this.paper.map = this.map; if (!had) this.paper.needsUpdate = true; }
-    this.bump.repeat.set(Math.max(1, Math.round(per / 34)), Math.max(.3, P.L / 34)); this.paper.bumpScale = .8 + S.paper.crumple * 11;
-    u.uRib.value.set(G.rb.count ? S.ribs.d / 10 : 0, S.ribs.dark); u.uLap.value = S.paper.lap / 10; u.uCr.value = .12 + S.paper.crumple * .75;
+    u.uTile.value.set(Math.max(1, Math.round(per / TILE)), Math.max(.3, P.L / TILE)); u.uFib.value = S.paper.fiber * 2.6;
+    u.uRib.value.set(G.rb.count ? S.ribs.d / 10 : 0, S.ribs.dark); u.uLap.value = S.paper.lap / 10; u.uCr.value = .1 + S.paper.crumple * .9;
     MAT.cord.color.set(S.cord.color); MAT.cordparts.color.set(S.cord.color);
     this.group.position.y = S.type === 'ceiling' ? (P.H + S.drop) * CM + .62 : 0;
     return G;
@@ -175,11 +207,45 @@ function dims() {
 let dirty = true, W = 0, H = 0;
 function resize() { const r = stage.getBoundingClientRect(); if (!r.width || (r.width === W && r.height === H)) return; const first = !W; W = r.width; H = r.height; const pr = Math.min(devicePixelRatio || 1, 2); renderer.setPixelRatio(pr); renderer.setSize(W, H, false); composer.setPixelRatio(pr); composer.setSize(W, H); cam.aspect = W / H; cam.updateProjectionMatrix(); if (first && lamp.G) frame(); dirty = true; }
 const ro = new ResizeObserver(resize); ro.observe(stage);
+/* ---- трассировка пути: включается, когда кадр замер ---- */
+let pt = null, ptPass = null, ptGeo = null, ptWait = 0, ptFade = 0;
+function ptInit() {
+  if (pt || !V.pt) return; if (!PathTracer.ok(renderer)) { V.pt = false; return; }
+  pt = new PathTracer(renderer, PAPER_GLSL, lamp.paper.userData.u, MAT.wood.map); ptPass = new ShaderPass(pt.mix); ptPass.enabled = false; composer.insertPass(ptPass, 1); pt.compile(cam);
+}
+function ptReset(ms = 260) { ptWait = performance.now() + ms; if (pt) { pt.reset(); ptPass.enabled = false; rasterPass.enabled = true; ptFade = 0; } ptSay(); }
+const ptSay = () => { const b = $('modes').querySelector('[data-a=pt] span'); if (b) b.style.backgroundSize = `${V.pt && pt?.n ? pt.n / pt.max * 100 : 0}% 1px`; }; // подчёркивание заполняется по мере накопления
+function ptScene() { // геометрия и свет те же, что у быстрого вида
+  const G = lamp.G, y = lamp.group.position.y, id = [lamp.ver, V.mode, y].join();
+  if (ptGeo !== id) {
+    ptGeo = id; const kinds = { paper: 1, glass: 2, wood: 3, dark: 3 }, list = [];
+    for (const o of lamp.group.children) if (o.visible) { const name = o.material.name; list.push({ geo: o.geometry, mat: o.material, kind: kinds[name] || 0 }); }
+    pt.setGeometry(list, y);
+  }
+  const u = pt.u, c = kelvin(S.bulb.K), n = G.lights.length, b = G.shadeBox, lo = new THREE.Vector3(b[0], b[1], b[2]).multiplyScalar(CM), hi = new THREE.Vector3(b[3], b[4], b[5]).multiplyScalar(CM), mid = lo.clone().add(hi).multiplyScalar(.5);
+  G.lights.forEach((p, i) => u.uBulbP.value[i].set(p[0] * CM, p[1] * CM + y, p[2] * CM)); u.uBulbN.value = n; u.uBulbH.value = n > 1 ? G.sh.P.H * CM / n * .8 : 0; u.uBulbR.value = E.BULBS[S.bulb.shape].r * CM * .8;
+  const I = (1 + S.paper.crumple * .4) * glowT * V.power * PTL.bulb * lamp.paper.userData.u.uNorm.value; u.uBulbE.value.set(c.r, c.g ** .8, c.b ** .72).multiplyScalar(I); u.uLapW.value = S.paper.lap / 10;
+  u.uKeyDir.value.copy(key.position).sub(key.target.position).normalize(); u.uKeyE.value.set(key.color.r, key.color.g, key.color.b).multiplyScalar(key.intensity * PTL.key); u.uSky.value.set(1, .97, .92).multiplyScalar(scene.environmentIntensity * PTL.sky);
+  u.uWall.value.copy(wallMat.color); u.tMap.value = lamp.map; u.uShade.value.set(mid.x, mid.y + y, mid.z, hi.distanceTo(lo) * .5);
+  lamp.group.children.forEach((o, i) => { if (o.visible) { const k = lamp.group.children.filter(x => x.visible).indexOf(o), m = o.material.color; pt.u.mCol.value[k].set(m.r, m.g, m.b, o.material.roughness); } });
+}
+const PTL = { bulb: 4.4, key: 1.7, sky: 1.7, size: 1 };
+function ptTick(now) {
+  if (!V.pt || V.mode === 'cut' || now < ptWait || drag || !W || !lamp.map) return;
+  ptInit(); if (!pt?.compiled) return;
+  const free = pt.idle(now);
+  if (!pt.n && !pt.tile && free) { const f = Math.min(renderer.getPixelRatio(), Math.sqrt(2.2e6 / (W * H))); pt.setSize(W * f * PTL.size, H * f * PTL.size); ptScene(); }
+  if (pt.n < pt.max && free) {
+    if (pt.step(cam, now)) { const n = pt.n; if (n === 6 || n === 12 || n === 24 || n % 32 === 0 || n === pt.max) { pt.denoise(); ptPass.enabled = true; ptSay(); if (ptFade >= 1) draw(); } }
+  }
+  if (ptPass.enabled && ptFade < 1) { ptFade = Math.min(1, ptFade + 1 / 24); draw(); }
+}
 function draw() {
-  bloom.strength = .2 * V.power * glowT; composer.render();
+  if (ptPass?.enabled) { ptPass.material.uniforms.uMix.value = ptFade * ptFade * (3 - 2 * ptFade); rasterPass.enabled = ptFade < 1; }
+  bloom.strength = .2 * V.power * glowT; composer.render(); if (V.dims && rasterPass.enabled === false) { const a = renderer.autoClear; renderer.autoClear = false; renderer.render(dimLine, cam); renderer.autoClear = a; }
   if (V.dims && dimLine.userData.h) for (const [id, p] of [['dh', dimLine.userData.h], ['dw', dimLine.userData.w]]) { const v = new THREE.Vector3(...p).project(cam); $(id).style.transform = `translate(${(v.x + 1) / 2 * W}px,${(1 - v.y) / 2 * H}px) translate(${id === 'dh' ? '6px,-50%' : '-50%,-120%'})`; }
 }
-function loop() { requestAnimationFrame(loop); if ($('work').hidden) return; orbit.update(); if (dirty && W) { dirty = false; draw(); } }
+function loop(now) { requestAnimationFrame(loop); if ($('work').hidden) return; orbit.update(); if (dirty && W) { dirty = false; ptReset(); draw(); } else ptTick(now || 0); }
 
 let hiT = 0, raf = 0, B = null;
 function refresh(fast = false) {
@@ -295,9 +361,9 @@ addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.code === 'K
 /* ---- кнопки над сценой ---- */
 function bars() {
   const m = [['lamp', 'Lamp'], ['cut', 'Section'], ['frame', 'Frame']];
-  $('modes').innerHTML = m.map(([k, l]) => `<button data-m="${k}" aria-pressed="${V.mode === k}"><span>${l}</span></button>`).join('') + `<button data-a="dims" aria-pressed="${V.dims}" style="margin-left:auto"><span>Dimensions</span></button><button id="fit" data-a="fit"><span>Fit view</span></button><button data-a="undo" ${undo.length ? '' : 'disabled'}><span>Undo</span></button><button data-a="redo" ${redo.length ? '' : 'disabled'}><span>Redo</span></button>`;
+  $('modes').innerHTML = m.map(([k, l]) => `<button data-m="${k}" aria-pressed="${V.mode === k}"><span>${l}</span></button>`).join('') + `<button data-a="pt" aria-pressed="${V.pt}" title="Physically accurate light when the view is still" style="margin-left:auto"><span>Path tracing</span></button><button data-a="dims" aria-pressed="${V.dims}"><span>Dimensions</span></button><button id="fit" data-a="fit"><span>Fit view</span></button><button data-a="undo" ${undo.length ? '' : 'disabled'}><span>Undo</span></button><button data-a="redo" ${redo.length ? '' : 'disabled'}><span>Redo</span></button>`;
 }
-$('modes').onclick = e => { const b = e.target.closest('button'); if (!b) return; const { m, a } = b.dataset; if (m) V.mode = m; if (a === 'dims') V.dims = !V.dims; if (a === 'fit') frame(); if (a === 'undo') travel(undo, redo); if (a === 'redo') travel(redo, undo); store.set('view', V); look(); lights(); dims(); bars(); dirty = true; $('modes').querySelector(m ? `[data-m="${m}"]` : `[data-a="${a}"]`)?.focus(); };
+$('modes').onclick = e => { const b = e.target.closest('button'); if (!b) return; const { m, a } = b.dataset; if (m) V.mode = m; if (a === 'pt') V.pt = !V.pt; if (a === 'dims') V.dims = !V.dims; if (a === 'fit') frame(); if (a === 'undo') travel(undo, redo); if (a === 'redo') travel(redo, undo); store.set('view', V); look(); lights(); dims(); bars(); dirty = true; $('modes').querySelector(m ? `[data-m="${m}"]` : `[data-a="${a}"]`)?.focus(); };
 $('sw').onclick = () => setLight(!V.on); $('sw').setAttribute('aria-checked', V.on); $('swt').textContent = V.on ? 'On' : 'Off';
 
 // клик по самой лампе тоже щёлкает выключателем, если это не поворот камеры
@@ -405,7 +471,8 @@ async function give(filename, data) {
 }
 const png = cv => new Promise(r => cv.toBlob(b => b.arrayBuffer().then(r), 'image/png'));
 function parts() { const no = new Set(); if (!$('xc').checked) ['cord', 'cord_parts'].forEach(x => no.add(x)); if (!$('xo').checked) no.add('outlet'); if (!$('xs').checked) ['stand', 'base'].forEach(x => no.add(x)); if (!$('xb').checked) ['bulb', 'socket', 'frame'].forEach(x => no.add(x)); return n => !no.has(n); }
-function bumpBaked() { const G = lamp.G, rx = lamp.bump.repeat.x, ry = lamp.bump.repeat.y, n = 2048, c = document.createElement('canvas'); c.width = c.height = n; const g = c.getContext('2d'); for (let i = 0; i < rx; i++) for (let j = 0; j < ry; j++) g.drawImage(BUMP, i * n / rx, n - (j + 1) * n / ry, n / rx + 1, n / ry + 1); return c; }
+const heightCanvas = () => grain(RN, RN, g => { const im = g.createImageData(RN, RN); for (let y = 0; y < RN; y++) for (let x = 0; x < RN; x++) { const i = ((RN - 1 - y) * RN + x) * 4; im.data[i] = im.data[i + 1] = im.data[i + 2] = E.clamp(128 + RELIEF[y * RN + x] * 70, 0, 255); im.data[i + 3] = 255; } g.putImageData(im, 0, 0); });
+function bumpBaked() { const G = lamp.G, { x: rx, y: ry } = lamp.paper.userData.u.uTile.value, H = heightCanvas(), n = 2048, c = document.createElement('canvas'); c.width = c.height = n; const g = c.getContext('2d'); for (let i = 0; i < rx; i++) for (let j = 0; j < ry; j++) g.drawImage(H, i * n / rx, n - (j + 1) * n / ry, n / rx + 1, n / ry + 1); return c; }
 const busy = f => async e => { const b = e.currentTarget; b.disabled = true; say('Preparing the file'); await new Promise(r => setTimeout(r, 30)); try { if (lamp.G.meshes[0].cols < 200) rebuild(1); await f(); } catch (x) { console.error(x); say('Export failed. Please try again.'); } b.disabled = false; };
 $('xobj').onclick = busy(async () => {
   const ok = parts(), ms = lamp.G.meshes.filter(m => m.pos.length && ok(m.name)), obj = E.toOBJ({ meshes: ms }, +$('xu').value);
@@ -445,5 +512,5 @@ addEventListener('hashchange', () => show(location.hash.slice(1), false));
 document.querySelector('header nav').onclick = e => { const a = e.target.closest('a'); if (a && !e.metaKey && !e.ctrlKey) { e.preventDefault(); show(a.hash.slice(1)); } };
 
 /* ================= Запуск ================= */
-show(location.hash.slice(1), false); panel(); bars(); library(); resize(); rebuild(1); frame(); $('wait').remove(); loop(); setTimeout(shoot, 700);
-if (new URLSearchParams(location.search).has('test')) window.T = { get S() { return S; }, V, load, lamp, E, cam, orbit, refresh, setDirty() { dirty = true; }, get undo() { return undo.length; } };
+show(location.hash.slice(1), false); panel(); bars(); library(); resize(); rebuild(1); frame(); $('wait').remove(); loop(); if (!self.__noshoot) setTimeout(shoot, 700);
+if (new URLSearchParams(location.search).has('test')) window.T = { get S() { return S; }, V, load, lamp, E, cam, orbit, refresh, setDirty() { dirty = true; }, PTL, get pt() { return pt; }, draw, forcePT() { ptPass.enabled = true; ptFade = 1; draw(); }, get undo() { return undo.length; } };

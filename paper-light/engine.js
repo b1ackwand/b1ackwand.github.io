@@ -169,16 +169,26 @@ function box(m, c, h, rot = 0) {
   }
 }
 
-/* ---------- Мятая бумага: сумма складок по случайным плоскостям ---------- */
-const FOLDS = Array.from({ length: 13 }, (_, i) => {
-  const z = hash(i * 3.1 + 1) * 2 - 1, a = hash(i * 5.7 + 2) * TAU, r = sqrt(1 - z * z);
-  return [r * cos(a), z, r * sin(a), hash(i * 9.3 + 3), i < 4 ? .055 : i < 9 ? .11 : .21, i < 4 ? 1 : i < 9 ? .55 : .3];
-});
-export function crumple(x, y, z) {
-  const wx = x + 1.2 * sin(y * .13 + 1), wy = y + 1.2 * sin(z * .12 + 2), wz = z + 1.2 * sin(x * .14 + 3);
-  let h = 0, g = 0;
-  for (let i = 0; i < 13; i++) { const f = FOLDS[i], t = tri((wx * f[0] + wy * f[1] + wz * f[2]) * f[4] + f[3]) * f[5]; if (i % 3) h += t; else g += t; }
-  return h * .3 + (abs(g) - .55) * .55;
+/* ---------- Мятая бумага ----------
+   Разность двух «минимумов квадратов расстояний» кусочно-линейна: квадраты сокращаются,
+   остаются плоские грани с резкими сгибами между ними, как у смятого листа. */
+const PT = Float32Array.from({ length: 4096 * 4 }, (_, i) => hash(i * 1.37 + 5));
+const cellMin = (x, y, z, sd) => {
+  const X = floor(x), Y = floor(y), Z = floor(z), fx = x - X, fy = y - Y, fz = z - Z; let m = 9;
+  for (let k = -1; k < 2; k++) for (let j = -1; j < 2; j++) for (let i = -1; i < 2; i++) {
+    const q = (Math.imul(X + i, 73856093) ^ Math.imul(Y + j, 19349663) ^ Math.imul(Z + k, 83492791) ^ sd) & 0x7fffffff, h = ((q ^ (q >>> 13)) & 4095) * 4;
+    const dx = i + PT[h] - fx, dy = j + PT[h + 1] - fy, dz = k + PT[h + 2] - fz, d = dx * dx + dy * dy + dz * dz + PT[h + 3] * .25;
+    if (d < m) m = d;
+  }
+  return m;
+};
+// высота складок в сантиметрах для граней размером около c сантиметров
+export function crumple(x, y, z, c) {
+  const u = x / c, v = y / c, w = z / c, k = 2.7;
+  const calm = clamp(.62 + .55 * (noise1(u * .31 + 3) + noise1(v * .37 + 11) + noise1(w * .29 + 23)), .22, 1); // часть листа остаётся гладкой
+  const big = cellMin(u, v, w, 1013) - cellMin(u, v, w, 7919);
+  const small = cellMin(u * k + 9, v * k, w * k, 3571) - cellMin(u * k + 9, v * k, w * k, 5407);
+  return c * calm * (.5 * big + .13 * small);
 }
 
 /* ---------- Сборка ---------- */
@@ -196,19 +206,21 @@ export function build(S, q = 1) {
   const up = p => [p[0], p[1] + Y0, p[2]];
 
   // бумага
-  const nu = round((q < 1 ? 96 : 216) / 12) * 12, perRib = q < 1 ? 4 : 7;
-  const nv = clamp(rb.count ? rb.count * perRib : round(L / .5), q < 1 ? 90 : 190, q < 1 ? 220 : 620);
+  const nu = round((q < 1 ? 96 : 360) / 12) * 12, perRib = q < 1 ? 4 : 7;
+  const nv = clamp(rb.count ? rb.count * perRib : round(L / .22), q < 1 ? 90 : 240, q < 1 ? 220 : 620);
   const paper = new Mesh('paper', 'paper'), N = S.paper.strips;
   const aP = [], aG = [], aQ = [], aW = [], W = [];
   for (let j = 0; j <= nv; j++) W.push(P.at(L * j / nv).r * TAU / N);
   const cr = S.paper.crumple, sag = S.paper.sag, big = clamp(P.rMax / 20, .5, 1.6);
+  // при рёбрах форма слегка гнётся целиком (вместе с каркасом), а между рёбрами бумага сминается мельче
+  const dent = (a, s) => { if (!cr) return 0; const p = pos(a, s), e = min(1, min(s, L - s) / 4); return cr * e * crumple(p[0], p[1], p[2], 9.5 * big) * (rb.count ? .24 : .64); };
   for (let j = 0; j <= nv; j++) {
     const s = L * j / nv, edge = min(1, min(s, L - s) / 2.5);
     for (let i = 0; i <= nu; i++) {
       const a = TAU * i / nu, a0 = i === nu ? 0 : a, [p, g] = rb.phase(s, a), f = p - floor(p), belly = rb.count ? sin(PI * f) : 1;
       const b = pos(a0, s);
       let d = rb.count ? -sag * min(g, 5) * .17 * belly * edge : 0;
-      if (cr) d += cr * edge * crumple(b[0], b[1], b[2]) * (rb.count ? min(.8, g * .22) * (.3 + .7 * belly) : 1.5 * big);
+      if (cr) { d += dent(a0, s); if (rb.count) d += cr * edge * belly * crumple(b[0], b[1], b[2], clamp(g * 1.5, 1.6, 6)) * .5; }
       const v = up(d ? pos(a0, s, d) : b);
       paper.v(...v, i / nu, 1 - j / nv); aP.push(p); aG.push(g); aQ.push(i / nu * N); aW.push(W[j]);
     }
@@ -219,13 +231,13 @@ export function build(S, q = 1) {
   out.push(paper);
 
   // рёбра и два обода
-  const rm = new Mesh('ribs', 'bamboo'), rr = S.ribs.d / 20, off = -rr - .06 - (S.paper.sag * .06 + S.paper.crumple * .05) * min(S.ribs.gap, 5) * (S.ribs.mode === 'free' ? 2.2 : 1), K = S.sec.kind !== 'round' ? nu : q < 1 ? 48 : 96, sg = q < 1 ? 4 : 6;
+  const rm = new Mesh('ribs', 'bamboo'), rr = S.ribs.d / 20, off = -rr - .16 - (S.paper.sag * .06 + S.paper.crumple * .03) * min(S.ribs.gap, 5) * (S.ribs.mode === 'free' ? 2.2 : 1), K = S.sec.kind !== 'round' ? nu : q < 1 ? 48 : 96, sg = q < 1 ? 4 : 6;
   let ribLen = 0;
-  const ring = (f, r = rr) => { const pts = []; for (let k = 0; k < K; k++) { const a = TAU * k / K; pts.push(up(pos(a, f(a), off))); } tube(rm, pts, r, sg, true); let l = 0; for (let k = 0; k < K; k++) l += hypot(...sub(pts[k], pts[(k + 1) % K])); return l; };
+  const ring = (f, r = rr) => { const pts = []; for (let k = 0; k < K; k++) { const a = TAU * k / K; pts.push(up(pos(a, f(a), off + dent(a, f(a))))); } tube(rm, pts, r, sg, true); let l = 0; for (let k = 0; k < K; k++) l += hypot(...sub(pts[k], pts[(k + 1) % K])); return l; };
   let hoopLen = ring(() => 0, max(rr, .12)) + ring(() => L, max(rr, .12));
   if (rb.mode === 'spiral') {
     const pts = [], tot = rb.count * K;
-    for (let k = 0; k <= tot; k++) pts.push(up(pos(-TAU * (k % K) / K, L * k / tot, off)));
+    for (let k = 0; k <= tot; k++) pts.push(up(pos(-TAU * (k % K) / K, L * k / tot, off + dent(-TAU * (k % K) / K, L * k / tot))));
     tube(rm, pts, rr, sg); for (let k = 1; k < pts.length; k++) ribLen += hypot(...sub(pts[k], pts[k - 1]));
   } else if (rb.si) for (let i = 1; i < rb.n; i++) ribLen += ring(a => rb.si(i, a));
   out.push(rm);

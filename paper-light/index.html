@@ -17,7 +17,7 @@ button,input,select{font:inherit;color:inherit}button{background:none;border:0;p
 .band{padding:clamp(22px,2.6vw,36px) max(16px,2.2vw) 40px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
-<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/jsm/"}}</script>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/jsm/","three-mesh-bvh":"./lib/three-mesh-bvh.js"}}</script>
 </head><body>
 <style>
 header{flex:none;display:flex;align-items:center;gap:0 28px;padding:0 max(16px,2.2vw);min-height:60px;border-bottom:1px solid var(--line);position:relative;z-index:5}
@@ -28,7 +28,7 @@ header h1{font-size:24px;margin-right:auto;white-space:nowrap}header nav{display
 #wait{position:absolute;inset:0;display:grid;place-items:center;font-family:var(--serif);font-size:22px;pointer-events:none}
 .bar{position:absolute;left:max(16px,2.2vw);right:20px;display:flex;flex-wrap:wrap;gap:4px 22px;align-items:center;pointer-events:none}.bar>*{pointer-events:auto}
 .bar.t{top:10px}.bar.b{bottom:12px;align-items:end}
-.bar button{min-height:44px;opacity:.75;border-bottom:1px solid transparent;text-shadow:0 0 8px #0006}.bar button span{border-bottom:1px solid transparent;padding-bottom:2px}.bar button:hover{opacity:1}.bar button[aria-pressed=true]{opacity:1}.bar button[aria-pressed=true] span{border-color:currentColor}.bar button:disabled{opacity:.3;cursor:default}
+.bar button{min-height:44px;opacity:.75;border-bottom:1px solid transparent;text-shadow:0 0 8px #0006}.bar button span{border-bottom:1px solid transparent;padding-bottom:2px}.bar button:hover{opacity:1}.bar button[aria-pressed=true]{opacity:1}.bar button[aria-pressed=true] span{border-color:currentColor}.bar button[data-a=pt] span{background:linear-gradient(currentColor 0 0) 0 100%/0% 1px no-repeat}.bar button[data-a=pt][aria-pressed=true] span{border-color:#fff5}.bar button:disabled{opacity:.3;cursor:default}
 #lname{font:400 clamp(26px,3vw,38px)/1.1 var(--serif);background:none;border:0;border-bottom:1px solid transparent;color:#fff;padding:2px 0;width:min(38%,9em);text-shadow:0 0 12px #0005}#lname:hover,#lname:focus{border-color:#fff8;outline:0}
 #sw{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);display:flex;align-items:center;gap:12px;min-height:48px;padding:0 20px 0 14px;background:#1b1714d9;border-radius:24px;z-index:2;font-size:16px}#sw span{min-width:1.7em;text-align:left}#sw i{width:46px;height:26px;border-radius:13px;background:#4a4138;position:relative;transition:background .3s}#sw i::after{content:"";position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:50%;background:#cfc5b5;transition:transform .3s,background .3s}#sw[aria-checked=true] i{background:#c98435}#sw[aria-checked=true] i::after{transform:translateX(20px);background:#fff3dc;box-shadow:0 0 12px #ffd08a}
 .xs{overflow-y:auto;flex:1;padding:22px 20px;scrollbar-width:thin;scrollbar-color:#4a4138 transparent}.xs h2{font-size:28px}.xs fieldset{border:0;padding:0;margin:16px 0 0;display:grid;grid-template-columns:1fr 1fr}.xs legend{color:var(--mute);font-size:15px;padding:0}.xs label{display:flex;align-items:center;gap:9px;min-height:42px;font-size:15px}.xs input[type=checkbox]{width:19px;height:19px;accent-color:#e9b871}
