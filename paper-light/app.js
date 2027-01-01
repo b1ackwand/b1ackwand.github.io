@@ -15,10 +15,11 @@ const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 
 /* ================= Состояние ================= */
 // Чужой или старый файл проекта дополняем значениями по умолчанию и проверяем типы.
+const MAXP = 40; // больше точек в профиле не храним
 function sane(o) {
   const s = clone(E.DEF); if (!o || !Array.isArray(o.pts)) return null;
-  const pts = o.pts.filter(p => p && isFinite(p.r) && isFinite(p.y)).slice(0, 24).map(p => ({ r: E.clamp(+p.r, 1, 90), y: E.clamp(+p.y, -50, 300), c: !!p.c }));
-  if (pts.length < 2 || Math.max(...pts.map(p => p.y)) - Math.min(...pts.map(p => p.y)) < 2) return null;
+  const pts = o.pts.filter(p => p && isFinite(p.r) && isFinite(p.y)).slice(0, MAXP).map(p => ({ r: E.clamp(+p.r, 1, 90), y: E.clamp(+p.y, -50, 300), c: !!p.c, ...(Array.isArray(p.h) && p.h.length === 4 && p.h.every(Number.isFinite) ? { h: p.h.map(v => E.clamp(v, -300, 300)) } : {}) }));
+  if (pts.length < 2 || E.profile(pts, 200).H < 2) return null;
   const merge = (d, v) => { for (const k in d) { if (k === 'pts' || v?.[k] === undefined) continue; if (typeof d[k] === 'object') merge(d[k], v[k]); else if (typeof v[k] === typeof d[k] && (typeof v[k] !== 'number' || isFinite(v[k]))) d[k] = v[k]; } };
   merge(s, o); s.pts = pts; s.name = s.name.slice(0, 40); return s;
 }
@@ -26,7 +27,7 @@ let S = sane(store.get('current')) || clone(E.PRESETS[0]);
 const V = Object.assign({ on: true, mode: 'lamp', dims: false, room: .35, bg: '#5d3f2d', power: 1, tab: 'form' }, store.get('view', {}));
 let undo = [], redo = [], last = JSON.stringify(S);
 function commit() { const j = JSON.stringify(S); if (j === last) return; undo.push(last); if (undo.length > 80) undo.shift(); redo = []; last = j; store.set('current', S); bars(); }
-function travel(a, b) { if (!a.length) return; b.push(last); last = a.pop(); S = JSON.parse(last); store.set('current', S); sel = -1; panel(); refresh(); bars(); }
+function travel(a, b) { if (pen.length) { if (a === undo) penBack(); return; } if (!a.length) return; manual = false; b.push(last); last = a.pop(); S = JSON.parse(last); store.set('current', S); sel = -1; panel(); refresh(); bars(); }
 
 /* ================= Сцена ================= */
 const canvas = $('gl'), stage = $('stage');
@@ -212,7 +213,7 @@ const CT = {
 const get = p => p === '@H' ? extent(S).H : p === '@D' ? extent(S).rMax * 2 : p.startsWith('v.') ? V[p.slice(2)] : path(S, p);
 function setv(p, v, fast) {
   if (p.startsWith('v.')) { V[p.slice(2)] = v; store.set('view', V); lights(); dirty = true; return; }
-  if (p === '@H') { const e = extent(S), k = v / e.H; S.pts.forEach(q => q.y = (q.y - e.yMin) * k); } else if (p === '@D') { const k = v / (extent(S).rMax * 2); S.pts.forEach(q => q.r = Math.max(1, q.r * k)); } else put(S, p, v);
+  if (p === '@H') { const e = extent(S), k = v / e.H; S.pts.forEach(q => { q.y = (q.y - e.yMin) * k; if (q.h) { q.h[1] *= k; q.h[3] *= k; } }); } else if (p === '@D') { const k = v / (extent(S).rMax * 2); S.pts.forEach(q => { q.r = Math.max(1, q.r * k); if (q.h) { q.h[0] *= k; q.h[2] *= k; } }); } else put(S, p, v);
   refresh(fast);
 }
 const cid = p => 'c-' + p.replace(/[^\w]/g, '-').replace('cord-on', 'cable');
@@ -222,7 +223,8 @@ function panel() {
   $('ctl').innerHTML = CT[V.tab].map((c, i) => {
     if (c.show && !c.show(S)) return '';
     if (c.t === 'hr') return '<hr>'; if (c.t === 'hint') return `<p class="hint">${c.x}</p>`;
-    if (c.t === 'ed') return `<svg id="ed" aria-label="Lamp profile"></svg><div class="acts"><button id="e-draw" aria-pressed="false">Draw freehand</button><button id="e-corner">Sharp corner</button><button id="e-del">Delete point</button></div><p class="hint" id="e-hint"></p>`;
+    if (c.t === 'ed') return `<div id="tools" role="toolbar" aria-label="Drawing tools">${Object.entries(TOOLS).map(([k, [l, key, d]]) => `<button data-tool="${k}" aria-label="${l}" title="${l} (${key})"><svg viewBox="0 0 20 20" aria-hidden="true">${d}</svg></button>`).join('')}<button id="e-wide" aria-label="Large editor" title="Large editor"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 3h5v5M17 3l-6 6M8 17H3v-5M3 17l6-6"/></svg></button></div><svg id="ed" aria-label="Lamp profile"></svg>
+      <div id="e-row"><div class="acts" id="e-pt"><button id="e-corner">Corner</button><button id="e-smooth">Smooth</button><button id="e-del">Delete point</button></div><div class="acts" id="e-pen" hidden><button id="e-done">Finish</button><button id="e-back">Undo point</button><button id="e-cancel">Cancel</button></div><div class="acts" id="e-zoom"><button data-z="1.25" aria-label="Zoom out">−</button><button data-z=".8" aria-label="Zoom in">+</button><button data-z="0">Fit</button></div></div><p class="hint" id="e-hint" role="status"></p>`;
     const v = get(c.p), id = cid(c.p);
     if (c.t === 'sl') { const x = c.view ? c.view(v) : v, f = c.view || (z => z); return `<div class="row"><label for="${id}">${c.label}</label><span class="num"><input id="${id}-n" data-i="${i}" type="number" aria-label="${c.label}, value" min="${f(c.a)}" max="${f(c.b)}" step="${c.view ? 1 : c.step}" value="${+(+x).toFixed(1)}">${c.un}</span><input type="range" id="${id}" data-i="${i}" min="${c.a}" max="${c.b}" step="${c.step}" value="${v}"></div>`; }
     if (c.t === 'sg') return `<div class="seg" role="group" aria-label="${c.label}"><span>${c.label}</span><div>${Object.entries(c.opts).map(([k, l]) => `<button data-p="${c.p}" data-v="${k}" aria-pressed="${String(v) === k}">${l}</button>`).join('')}</div></div>`;
@@ -247,49 +249,123 @@ $('ctl').addEventListener('click', e => {
 $('lname').oninput = e => { S.name = e.target.value; }; $('lname').onchange = () => { S.name = S.name.trim() || 'Lamp'; $('lname').value = S.name; commit(); names(); docs(); };
 
 /* ---- редактор профиля ---- */
-let sel = -1, box = null, drag = null, drawing = false, ink = [];
+// tool: выбранный инструмент; pen: точки пути, который рисует перо; shp: фигура под рукой; manual: масштаб выставлен вручную
+const TOOLS = { select: ['Select and edit', 'V', '<path d="M5 2l11 8-5 1 3 6-2 1-3-6-4 4z"/>'], pen: ['Pen', 'P', '<path d="M3 17l2-8 6-3 3 3-3 6zM3 17l6-6M11 6l3-3 3 3-3 3"/>'], circle: ['Circle', 'L', '<circle cx="10" cy="10" r="7"/>'], square: ['Square', 'M', '<rect x="3.5" y="3.5" width="13" height="13"/>'], free: ['Freehand', 'N', '<path d="M3 14c2-9 5-10 6-6s-3 8 0 8 3-6 8-8"/>'] };
+const HINT = { select: 'Drag points or handles. Click the line to add a point. Grid is 10 cm.', pen: 'Click for straight lines, drag for curves. The new line replaces the profile.', circle: 'Drag to place a circle: it replaces the profile at its height. Click to turn the whole lamp into a circle.', square: 'Drag to place a square: it replaces the profile at its height. Click to turn the whole lamp into a square.', free: 'Draw one line to the right of the axis, top to bottom.' };
+let sel = -1, box = null, drag = null, ink = [], tool = 'select', pen = [], hover = null, shp = null, manual = false, note = '';
+const r1 = v => Math.round(v * 10) / 10, unit = () => box[2] / ($('ed').getBoundingClientRect().width || 360);
+// Shift держит направление кратным 45 градусам
+const ortho = (x, y) => { const l = Math.hypot(x, y), a = Math.round(Math.atan2(y, x) / (Math.PI / 4)) * Math.PI / 4; return [Math.cos(a) * l, Math.sin(a) * l]; };
 function editor() {
-  const ed = $('ed'); if (!ed) return; const P = E.profile(S.pts, 160), r = ed.getBoundingClientRect(), asp = (r.width || 360) / (r.height || 270);
-  if (!drag && !(drawing && box)) { let h = P.H * 1.22 + 2, w = Math.max(P.rMax * 2.3, h * asp); h = Math.max(h, w / asp); box = [-w / 2, -(P.yMin + P.H / 2) - h / 2, w, h]; }
-  const u = box[2] / (r.width || 360), rp = [], lp = []; for (let i = 0; i <= 160; i++) { rp.push(`${P.R[i].toFixed(2)},${(-P.Y[i]).toFixed(2)}`); lp.unshift(`${(-P.R[i]).toFixed(2)},${(-P.Y[i]).toFixed(2)}`); }
-  let g = ''; for (let x = Math.ceil(box[0] / 10) * 10; x < box[0] + box[2]; x += 10) g += `M${x},${box[1]}v${box[3]}`; for (let y = Math.ceil(box[1] / 10) * 10; y < box[1] + box[3]; y += 10) g += `M${box[0]},${y}h${box[2]}`;
-  ed.setAttribute('viewBox', box.join(' '));
-  ed.innerHTML = `<path d="${g}" stroke="#3a332c" stroke-width="${u}" fill="none"/><path d="M${rp.join('L')}L${lp.join('L')}Z" fill="#ffd9a0" fill-opacity="${drawing ? .06 : .16}"/><path d="M${lp.join('L')}" fill="none" stroke="#7d7264" stroke-width="${u * 1.4}"/><path d="M0,${box[1]}v${box[3]}" stroke="#7d7264" stroke-width="${u}" stroke-dasharray="${u * 5} ${u * 5}"/>` +
-    (drawing ? !ink.length ? '' : `<path d="M${ink.map(p => p.join(',')).join('L')}" fill="none" stroke="#ffb867" stroke-width="${u * 2.4}"/>` : `<path class="hot" d="M${rp.join('L')}" stroke-width="${u * 20}"/><path d="M${rp.join('L')}" fill="none" stroke="#f3ede2" stroke-width="${u * 2}" pointer-events="none"/>` +
-      S.pts.map((p, i) => { const s = u * (i === sel ? 7 : 5.5), a = `fill="${i === sel ? '#ffb867' : '#1b1714'}" stroke="${i === sel ? '#ffb867' : '#f3ede2'}" stroke-width="${u * 1.6}" pointer-events="none"`; return (p.c ? `<rect x="${p.r - s}" y="${-p.y - s}" width="${s * 2}" height="${s * 2}" ${a}/>` : `<circle cx="${p.r}" cy="${-p.y}" r="${s}" ${a}/>`) + `<circle class="hit" data-k="${i}" tabindex="0" role="button" aria-label="Point ${i + 1}: radius ${p.r.toFixed(0)}, height ${p.y.toFixed(0)} cm" cx="${p.r}" cy="${-p.y}" r="${u * 14}"/>`; }).join(''));
-  $('e-draw').setAttribute('aria-pressed', drawing); $('e-corner').disabled = sel <= 0 || sel >= S.pts.length - 1; $('e-corner').setAttribute('aria-pressed', !!S.pts[sel]?.c); $('e-del').disabled = sel < 0 || S.pts.length < 3;
-  $('e-hint').textContent = drawing ? 'Draw one line to the right of the axis, top to bottom.' : sel >= 0 ? `Radius ${S.pts[sel].r.toFixed(1)} cm. Arrow keys move the point by 0.5 cm.` : 'Drag the points. Click the line to add one. Grid is 10 cm.';
+  const ed = $('ed'); if (!ed) return; const P = E.profile(S.pts, 160), r = ed.getBoundingClientRect(), asp = (r.width || 360) / (r.height || 270), draft = tool !== 'select';
+  if (!box || !(drag || pen.length || manual)) { let h = P.H * 1.22 + 2, w = Math.max(P.rMax * 2.3, h * asp); h = Math.max(h, w / asp); box = [-w / 2, -(P.yMin + P.H / 2) - h / 2, w, h]; }
+  else if (Math.abs(box[2] / box[3] - asp) > .01) { const [x, y, w, h] = box, w2 = Math.max(w, h * asp), h2 = w2 / asp; box = [x - (w2 - w) / 2, y - (h2 - h) / 2, w2, h2]; }
+  const u = box[2] / (r.width || 360), line = (Q, k = 1) => Array.from(Q.R, (v, i) => `${(v * k).toFixed(2)},${(-Q.Y[i]).toFixed(2)}`), rp = line(P), lp = line(P, -1).reverse();
+  const step = box[3] > 400 ? 50 : 10; let g = ''; for (let x = Math.ceil(box[0] / step) * step; x < box[0] + box[2]; x += step) g += `M${x},${box[1]}v${box[3]}`; for (let y = Math.ceil(box[1] / step) * step; y < box[1] + box[3]; y += step) g += `M${box[0]},${y}h${box[2]}`;
+  const path = (d, col, w, x = '') => `<path d="${d}" fill="none" stroke="${col}" stroke-width="${u * w}" pointer-events="none" ${x}/>`;
+  const dot = (p, on) => { const s = u * (on ? 7 : 5.5), a = `fill="${on ? '#ffb867' : '#1b1714'}" stroke="${on ? '#ffb867' : '#f3ede2'}" stroke-width="${u * 1.6}" pointer-events="none"`; return p.c ? `<rect x="${p.r - s}" y="${-p.y - s}" width="${s * 2}" height="${s * 2}" ${a}/>` : `<circle cx="${p.r}" cy="${-p.y}" r="${s}" ${a}/>`; };
+  const whisk = (p, h, k, hit) => Math.hypot(h[k], h[k + 1]) < u * 2 ? '' : path(`M${p.r},${-p.y}l${h[k]},${-h[k + 1]}`, '#ffb867', 1.2) + `<circle cx="${p.r + h[k]}" cy="${-p.y - h[k + 1]}" r="${u * 4}" fill="#ffb867" pointer-events="none"/>` + (hit ? `<circle class="hit" data-h="${k}" cx="${p.r + h[k]}" cy="${-p.y - h[k + 1]}" r="${u * 12}"/>` : '');
+  let top = '';
+  if (!draft) {
+    const H = E.handles(S.pts), n = S.pts.length - 1; if (sel > n) sel = -1;
+    top = `<path class="hot" d="M${rp.join('L')}" stroke-width="${u * 20}"/>` + path(`M${rp.join('L')}`, '#f3ede2', 2) + S.pts.map((p, i) => dot(p, i === sel) + `<circle class="hit" data-k="${i}" tabindex="0" role="button" aria-label="Point ${i + 1}: radius ${p.r.toFixed(0)}, height ${p.y.toFixed(0)} cm" cx="${p.r}" cy="${-p.y}" r="${u * 12}"/>`).join('');
+    if (sel >= 0) top += (sel ? whisk(S.pts[sel], H[sel], 0, 1) : '') + (sel < n ? whisk(S.pts[sel], H[sel], 2, 1) : '');
+  } else if (pen.length) {
+    const d = q => `M${line(E.profile(q, 160)).join('L')}`, l = pen[pen.length - 1];
+    if (pen.length > 1) top += path(d(pen), '#ffb867', 2.4);
+    if (hover && !drag) top += path(d([l, { ...hover, c: true, h: [0, 0, 0, 0] }]), '#ffb867', 1.2, `stroke-dasharray="${u * 4} ${u * 4}"`);
+    top += pen.map((p, i) => dot(p, i === pen.length - 1)).join('') + (l.h[0] || l.h[1] ? whisk(l, l.h, 0) : '') + whisk(l, l.h, 2);
+  } else if (shp) { const Q = E.profile(shp, 160); top = path(`M${line(Q).join('L')}`, '#ffb867', 2.4) + path(`M${line(Q, -1).join('L')}`, '#ffb867', 1.4); }
+  else if (ink.length) top = path(`M${ink.map(p => p.join(',')).join('L')}`, '#ffb867', 2.4);
+  ed.setAttribute('viewBox', box.join(' ')); ed.setAttribute('class', tool);
+  ed.innerHTML = path(g, '#3a332c', 1) + `<path d="M${rp.join('L')}L${lp.join('L')}Z" fill="#ffd9a0" fill-opacity="${draft ? .07 : .16}"/>` + path(`M${lp.join('L')}`, '#7d7264', 1.4) + (draft ? path(`M${rp.join('L')}`, '#7d7264', 1.4) : '') + path(`M0,${box[1]}v${box[3]}`, '#7d7264', 1, `stroke-dasharray="${u * 5} ${u * 5}"`) + top;
+  document.querySelectorAll('#tools [data-tool]').forEach(b => b.setAttribute('aria-pressed', b.dataset.tool === tool)); $('work').classList.toggle('wide', !!V.wide); $('e-wide').setAttribute('aria-pressed', !!V.wide);
+  const p = draft ? null : S.pts[sel]; $('e-pt').hidden = draft; $('e-pen').hidden = tool !== 'pen'; $('e-done').disabled = pen.length < 2; $('e-back').disabled = $('e-cancel').disabled = !pen.length;
+  $('e-corner').disabled = $('e-smooth').disabled = !p; $('e-corner').setAttribute('aria-pressed', !!p?.c); $('e-smooth').setAttribute('aria-pressed', !!p && !p.c); $('e-del').disabled = !p || S.pts.length < 3;
+  $('e-hint').textContent = note || (pen.length ? 'Click the last point or press Enter to finish. Shift keeps 45° angles, Alt breaks the handles.' : p ? `Radius ${p.r.toFixed(1)} cm. Arrow keys move the point by 0.5 cm. Alt with a drag pulls out or breaks the handles.` : HINT[tool]);
 }
 const epos = e => { const m = $('ed').getScreenCTM(), p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse()); return [p.x, -p.y]; };
-const r1 = v => Math.round(v * 10) / 10;
+// новая форма целиком: сверху вниз, низ на нуле
+function adopt(pts) {
+  if (pts[0].y < pts[pts.length - 1].y) pts = E.reverse(pts);
+  const P = E.profile(pts, 200); if (P.H < 4 || pts.length > MAXP) { note = P.H < 4 ? 'The shape is too flat. Make it at least 4 cm high.' : `Too many points, the limit is ${MAXP}.`; editor(); return false; }
+  S.pts = pts.map(p => ({ r: r1(E.clamp(p.r, 1, 90)), y: r1(p.y - P.yMin), c: !!p.c, ...(p.h ? { h: p.h.map(v => Math.round(v * 100) / 100) } : {}) }));
+  pen = []; hover = null; sel = -1; tool = 'select'; manual = false; box = null; note = ''; rebuild(1); panel(); commit(); return true;
+}
+function penBack() { pen.pop(); hover = null; editor(); }
+function setTool(t) { if (pen.length > 1 && t !== 'pen' && !adopt(pen)) return; if (t !== 'pen') pen = []; tool = t; sel = -1; note = ''; hover = null; editor(); }
+function zoom(f, x = box[0] + box[2] / 2, y = box[1] + box[3] / 2) { if (!f) { manual = false; if (!pen.length) box = null; else { const P = E.profile([...S.pts, ...pen], 300), h = P.H * 1.3, w = P.rMax * 2.4; box = [-w / 2, -(P.yMin + P.H / 2) - h / 2, w, h]; } } else { f = E.clamp(box[3] * f, 8, 500) / box[3]; box = [x - (x - box[0]) * f, y - (y - box[1]) * f, box[2] * f, box[3] * f]; manual = true; } editor(); }
+$('ctl').addEventListener('wheel', e => { if (!(e.ctrlKey || e.metaKey) || !$('ed')?.contains(e.target)) return; e.preventDefault(); const [x, y] = epos(e); zoom(Math.exp(E.clamp(e.deltaY, -60, 60) * .006), x, -y); }, { passive: false });
 $('ctl').addEventListener('pointerdown', e => {
-  const ed = $('ed'); if (!ed || !ed.contains(e.target)) return; const [x, y] = epos(e);
-  if (drawing) { ink = [[Math.max(1, x), -y]]; drag = { ink: 1 }; }
-  else if (e.target.dataset.k) { sel = +e.target.dataset.k; drag = { k: sel }; }
-  else if (e.target.classList.contains('hot')) { let best = 1e9, at = 1; const P = E.profile(S.pts, 400); let j0 = 0; for (let j = 0; j <= 400; j++) { const d = Math.hypot(P.R[j] - x, P.Y[j] - y); if (d < best) { best = d; j0 = j; } } const near = S.pts.map(p => { let b = 1e9, k = 0; for (let j = 0; j <= 400; j++) { const d = Math.hypot(P.R[j] - p.r, P.Y[j] - p.y); if (d < b) { b = d; k = j; } } return k; }); at = near.findIndex((k, i) => i && k > j0); if (at < 1) at = S.pts.length - 1; if (S.pts.length < 20) { S.pts.splice(at, 0, { r: r1(P.R[j0]), y: r1(P.Y[j0]), c: false }); sel = at; drag = { k: at }; } }
+  const ed = $('ed'); if (!ed || !ed.contains(e.target) || e.button || drag) return; const [x, y] = epos(e), d = e.target.dataset; note = '';
+  if (tool === 'free') { ink = [[Math.max(1, x), -y]]; drag = { ink: 1 }; }
+  else if (tool === 'pen') {
+    const side = x < 0 ? -1 : 1, l = pen[pen.length - 1]; let px = Math.abs(x), py = y;
+    if (l && Math.hypot(l.r - px, l.y - y) < unit() * 10) { if (pen.length > 1) adopt(pen); e.preventDefault(); return; }
+    if (pen.length >= MAXP) { note = `The limit is ${MAXP} points.`; editor(); return; }
+    if (l && e.shiftKey) { const o = ortho(px - l.r, py - l.y); px = l.r + o[0]; py = l.y + o[1]; }
+    pen.push({ r: r1(E.clamp(px, 1, 90)), y: r1(py), c: true, h: [0, 0, 0, 0] }); drag = { pen: side };
+  }
+  else if (tool !== 'select') { drag = { shape: 1, y, x: e.clientX, cy: e.clientY }; }
+  else if (d.h) drag = { k: sel, h: +d.h };
+  else if (d.k) { sel = +d.k; drag = { k: sel, pull: e.altKey, r: S.pts[sel].r, y: S.pts[sel].y }; }
+  else if (e.target.classList.contains('hot')) { const n = E.nearest(S.pts, x, y); if (S.pts.length < MAXP && n.t > 0 && n.t < 1) { S.pts = E.split(S.pts, n.i, n.t); sel = n.i + 1; const p = S.pts[sel]; drag = { k: sel, r: p.r, y: p.y }; } }
   else { sel = -1; editor(); return; }
   e.preventDefault(); editor();
 });
 addEventListener('pointermove', e => {
-  if (!drag || !$('ed')) return; const [x, y] = epos(e);
+  if (!$('ed') || (!drag && !pen.length)) return; let [x, y] = epos(e); const u = unit();
+  if (!drag) { if (e.pointerType === 'touch') return; const l = pen[pen.length - 1]; x = Math.abs(x); if (e.shiftKey) { const o = ortho(x - l.r, y - l.y); x = l.r + o[0]; y = l.y + o[1]; } hover = $('ed').contains(e.target) ? { r: E.clamp(x, 1, 90), y } : null; editor(); return; }
   if (drag.ink) { const l = ink[ink.length - 1]; if (Math.hypot(l[0] - x, l[1] + y) > box[2] / 150) ink.push([Math.max(1, x), -y]); editor(); return; }
-  const p = S.pts[drag.k]; p.r = r1(E.clamp(x, 1, 90)); p.y = r1(E.clamp(y, box ? -box[1] - box[3] : 0, -box[1])); 
-  const ys = S.pts.map(q => q.y); if (Math.max(...ys) - Math.min(...ys) < 4) p.y += 4; refresh(true); editor();
+  if (drag.shape) { // почти равные стороны прилипают к правильной фигуре, Shift делает её всегда
+    if (Math.hypot(e.clientX - drag.x, e.clientY - drag.cy) < 5) return; let R = E.clamp(Math.abs(x), 2, 90), h = y - drag.y; if (e.shiftKey || Math.abs(Math.abs(h) / (R * 2) - 1) < .07) h = (h < 0 ? -1 : 1) * R * 2;
+    const a = Math.min(drag.y, drag.y + h), b = Math.max(drag.y, drag.y + h); note = `${Math.round(R * 2)} × ${Math.round(b - a)} cm`; shp = b - a < 2 ? null : E.primitive(tool, S.pts, a, b, R); editor(); return; }
+  const aim = p => { let d = [x - p.r, y - p.y]; if (e.shiftKey) d = ortho(...d); return Math.hypot(...d) < u * 5 ? null : d; };
+  if (drag.pen) { x *= drag.pen; const p = pen[pen.length - 1], d = aim(p); if (!d) p.h = [0, 0, 0, 0], p.c = true; else if (e.altKey) { p.h[2] = d[0]; p.h[3] = d[1]; p.c = true; } else { p.h = [-d[0], -d[1], ...d]; p.c = false; } editor(); return; }
+  const p = S.pts[drag.k]; if (!p) return;
+  if (drag.h !== undefined) { const h = p.h = p.h || E.handles(S.pts)[drag.k], k = drag.h, o = 2 - k, d = aim(p) || [0, 0], l = Math.hypot(...d), m = Math.hypot(h[o], h[o + 1]); if (e.altKey) p.c = true; h[k] = d[0]; h[k + 1] = d[1]; if (!p.c && l) { h[o] = -d[0] / l * m; h[o + 1] = -d[1] / l * m; } }
+  else if (drag.pull) { const d = aim(p); if (!d) return; p.h = [-d[0], -d[1], ...d]; p.c = false; const a = S.pts[drag.k - 1] || p, b = S.pts[drag.k + 1] || p; if (d[0] * (b.r - a.r) + d[1] * (b.y - a.y) < 0) p.h = [...d, -d[0], -d[1]]; }
+  else {
+    if (!drag.go && Math.hypot(x - drag.r, y - drag.y) < u * 4) return; drag.go = 1;
+    if (e.shiftKey) Math.abs(x - drag.r) > Math.abs(y - drag.y) ? y = drag.y : x = drag.r;
+    const was = [p.r, p.y]; p.r = r1(E.clamp(x, 1, 90)); p.y = r1(E.clamp(y, -box[1] - box[3], -box[1])); if (E.profile(S.pts, 200).H < 4) [p.r, p.y] = was;
+  }
+  refresh(true); editor();
 });
-function drop() {
+function drop(e) {
   if (!drag) return; const d = drag; drag = null;
-  if (d.ink) { drawing = false; let q = ink.map(([x, y]) => [x, -y]); ink = [];
+  if (d.pen) { if (e.type === 'pointercancel') pen.pop(); editor(); return; }
+  if (d.shape) {
+    const q = shp, t = note; shp = null; note = ''; if (e.type === 'pointercancel') { editor(); return; }
+    if (q) adopt(q); else if (!t) { const P = E.profile(S.pts, 200), R = Math.min(90, P.H / 2), m = P.yMin + P.H / 2; adopt(E.primitive(tool, [{ r: 1, y: m }, { r: 1, y: m }], m - R, m + R, R)); } else editor(); return;
+  }
+  if (d.ink) { let q = ink.map(([x, y]) => [x, -y]); ink = [];
     if (q.length > 5) { if (q[0][1] < q[q.length - 1][1]) q.reverse(); const eps = box[3] * .012, out = []; // Дуглас-Пекер
       const rdp = (a, b) => { let m = 0, k = -1; const [ax, ay] = q[a], [bx, by] = q[b], l = Math.hypot(bx - ax, by - ay) || 1; for (let i = a + 1; i < b; i++) { const v = Math.abs((bx - ax) * (ay - q[i][1]) - (ax - q[i][0]) * (by - ay)) / l; if (v > m) { m = v; k = i; } } if (m > eps) { rdp(a, k); rdp(k, b); } else out.push(q[b]); };
-      out.push(q[0]); rdp(0, q.length - 1); const ys = out.map(p => p[1]), lo = Math.min(...ys); if (Math.max(...ys) - lo > 5) { S.pts = out.slice(0, 20).map(([r, y]) => ({ r: r1(E.clamp(r, 1, 90)), y: r1(y - lo), c: false })); sel = -1; } }
+      out.push(q[0]); rdp(0, q.length - 1); adopt(out.slice(0, MAXP).map(([r, y]) => ({ r, y, c: false }))); } else editor();
+    return;
   }
-  box = null; rebuild(1); panel(); commit();
+  rebuild(1); panel(); commit();
 }
-addEventListener('pointerup', drop); addEventListener('pointercancel', drop);
-$('ctl').addEventListener('click', e => { if (e.target.id === 'e-draw') { drawing = !drawing; ink = []; sel = -1; editor(); } if (e.target.id === 'e-corner') { S.pts[sel].c = !S.pts[sel].c; rebuild(1); commit(); } if (e.target.id === 'e-del') delPt(); });
-function delPt() { if (sel < 0 || S.pts.length < 3) return; const c = S.pts.filter((_, i) => i !== sel); if (Math.max(...c.map(p => p.y)) - Math.min(...c.map(p => p.y)) < 4) return; S.pts = c; sel = -1; rebuild(1); commit(); }
+addEventListener('pointerup', drop); addEventListener('pointercancel', drop); addEventListener('resize', () => editor());
+$('ctl').addEventListener('click', e => {
+  const b = e.target.closest('button'), p = S.pts[sel]; if (!b) return; const t = b.dataset.tool, id = b.id;
+  if (t) setTool(t); else if (b.dataset.z) zoom(+b.dataset.z);
+  else if (id === 'e-wide') { V.wide = !V.wide; store.set('view', V); $('work').classList.toggle('wide', V.wide); editor(); resize(); }
+  else if (id === 'e-corner' && p) { p.c = true; p.h = [0, 0, 0, 0]; rebuild(1); commit(); } else if (id === 'e-smooth' && p) { p.c = false; delete p.h; rebuild(1); commit(); }
+  else if (id === 'e-del') delPt(); else if (id === 'e-done' && pen.length > 1) adopt(pen); else if (id === 'e-back') penBack(); else if (id === 'e-cancel') { pen = []; note = ''; editor(); }
+});
+function delPt() { if (sel < 0 || S.pts.length < 3) return; const c = S.pts.filter((_, i) => i !== sel); if (E.profile(c, 200).H < 4) return; S.pts = c; sel = -1; rebuild(1); commit(); }
 $('ctl').addEventListener('focusin', e => { if (e.target.dataset?.k && !drag && sel !== +e.target.dataset.k) { sel = +e.target.dataset.k; editor(); $('ed').querySelector(`[data-k="${sel}"]`).focus(); } });
-$('ctl').addEventListener('keydown', e => { if (!e.target.dataset?.k) return; const d = { ArrowLeft: [-.5, 0], ArrowRight: [.5, 0], ArrowUp: [0, .5], ArrowDown: [0, -.5] }[e.key], k = +e.target.dataset.k; if (d) { e.preventDefault(); const p = S.pts[k]; p.r = E.clamp(p.r + d[0], 1, 90); p.y += d[1]; sel = k; rebuild(1); commit(); $('ed').querySelector(`[data-k="${k}"]`).focus(); } if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); delPt(); } });
+addEventListener('keydown', e => {
+  if (!$('ed') || view !== 'constructor' || drag || e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
+  if (pen.length) { const k = e.key; if (k === 'Enter') { if (pen.length > 1) adopt(pen); } else if (k === 'Escape') { pen = []; note = ''; editor(); } else if (k === 'Backspace' || k === 'Delete') penBack(); else return; e.preventDefault(); return; }
+  const t = Object.keys(TOOLS).find(k => 'Key' + TOOLS[k][1] === e.code); if (t) { e.preventDefault(); setTool(t); return; }
+  if (e.key === 'Escape') { setTool('select'); return; }
+  const p = S.pts[sel], d = { ArrowLeft: [-.5, 0], ArrowRight: [.5, 0], ArrowUp: [0, .5], ArrowDown: [0, -.5] }[e.key]; if (!p || tool !== 'select') return;
+  if (d && !e.target.closest('#modes,#tabs,header')) { e.preventDefault(); const foc = e.target.dataset?.k, was = [p.r, p.y]; p.r = E.clamp(p.r + d[0], 1, 90); p.y += d[1]; if (E.profile(S.pts, 200).H < 4) [p.r, p.y] = was; rebuild(1); commit(); if (foc) $('ed').querySelector(`[data-k="${sel}"]`).focus(); }
+  if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); delPt(); }
+});
 addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ' && !/^(text|number)$/.test(e.target.type)) { e.preventDefault(); e.shiftKey ? travel(redo, undo) : travel(undo, redo); } });
 
 /* ---- кнопки над сценой ---- */
@@ -382,7 +458,7 @@ $('grid').onclick = e => {
   const d = e.target.closest('[data-del]'); if (d) { saved.splice(+d.dataset.del, 1); store.set('saved', saved); if (!saved.length) LT = 'all'; library(); docs(); return; }
   const c = e.target.closest('[data-c]'); if (!c) return; const i = +c.dataset.c.slice(1); load(clone(c.dataset.c[0] === 'm' ? saved[i].s : E.PRESETS[i])); show('constructor');
 };
-function load(s) { const n = sane(s); if (!n) return false; S = n; sel = -1; box = null; V.mode = 'lamp'; if (!V.on) setLight(true); rebuild(1); frame(); panel(); commit(); bars(); return true; }
+function load(s) { const n = sane(s); if (!n) return false; S = n; sel = -1; box = null; manual = false; pen = []; tool = 'select'; V.mode = 'lamp'; if (!V.on) setLight(true); rebuild(1); frame(); panel(); commit(); bars(); return true; }
 function snap(s, w = 480, h = 600, on = true) { // рендер миниатюры тем же рендерером, потом возврат к основной сцене
   const keep = [cam.position.clone(), orbit.target.clone(), cam.aspect, cam.fov], pr = renderer.getPixelRatio(), cc = S.cord.color;
   scene.remove(lamp.group); dimLine.visible = false; TH.set(s, 1, 1024); scene.add(TH.group); lights(TH, s, { on, power: 1, room: .35, bg: '#5d3f2d' });

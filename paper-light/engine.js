@@ -8,32 +8,72 @@ const noise1 = x => { const i = floor(x), f = x - i, u = f * f * (3 - 2 * f); re
 const tri = x => abs(x - floor(x) - .5) * 4 - 1;
 
 /* ---------- Профиль ---------- */
-// pts: [{r, y, c}] сверху вниз, c = острый угол. Центростремительный сплайн Катмулла-Рома между углами.
-export function profile(pts, M = 420) {
-  const raw = [];
-  let run = [pts[0]];
-  const flush = () => {
-    const p = run, n = p.length;
-    if (n < 2) return;
-    const ext = [{ r: 2 * p[0].r - p[1].r, y: 2 * p[0].y - p[1].y }, ...p, { r: 2 * p[n - 1].r - p[n - 2].r, y: 2 * p[n - 1].y - p[n - 2].y }];
-    for (let i = 1; i < n; i++) {
-      const [a, b, c, d] = [ext[i - 1], ext[i], ext[i + 1], ext[i + 2]];
-      const k = (u, v) => max(1e-3, sqrt(hypot(u.r - v.r, u.y - v.y)));
-      const t1 = k(a, b), t2 = t1 + k(b, c), t3 = t2 + k(c, d);
-      const steps = 40;
-      for (let j = 0; j < steps; j++) {
-        const t = lerp(t1, t2, j / steps);
-        const L = (p, q, u, v) => ({ r: ((v - t) * p.r + (t - u) * q.r) / (v - u), y: ((v - t) * p.y + (t - u) * q.y) / (v - u) });
-        const A1 = L(a, b, 0, t1), A2 = L(b, c, t1, t2), A3 = L(c, d, t2, t3);
-        const B1 = L(A1, A2, 0, t2), B2 = L(A2, A3, t1, t3);
-        raw.push(L(B1, B2, t1, t2));
-      }
-    }
-  };
-  for (let i = 1; i < pts.length; i++) {
-    run.push(pts[i]);
-    if (pts[i].c || i === pts.length - 1) { flush(); run = [pts[i]]; }
+// pts: [{r, y, c, h}] сверху вниз. c = угол (усики независимы), h = [вх.r, вх.y, вых.r, вых.y] усики Безье относительно точки.
+// Без h усики считаются сами: центростремительный сплайн Катмулла-Рома между углами.
+export function handles(pts) {
+  const out = pts.map(() => [0, 0, 0, 0]), n = pts.length;
+  const flip = (p, q) => ({ r: 2 * p.r - q.r, y: 2 * p.y - q.y }), k = (u, v) => max(1e-3, sqrt(hypot(u.r - v.r, u.y - v.y)));
+  for (let i = 0; i < n - 1; i++) {
+    const b = pts[i], c = pts[i + 1], a = i && !b.c ? pts[i - 1] : flip(b, c), d = i < n - 2 && !c.c ? pts[i + 2] : flip(c, b);
+    const d1 = k(a, b), d2 = k(b, c), d3 = k(c, d);
+    ['r', 'y'].forEach((x, j) => {
+      out[i][2 + j] = ((b[x] - a[x]) / d1 - (c[x] - a[x]) / (d1 + d2) + (c[x] - b[x]) / d2) * d2 / 3;
+      out[i + 1][j] = -((c[x] - b[x]) / d2 - (d[x] - b[x]) / (d2 + d3) + (d[x] - c[x]) / d3) * d2 / 3;
+    });
   }
+  return out.map((h, i) => pts[i].h ? [...pts[i].h] : h);
+}
+const ctrl = (pts, H, i) => { const p = pts[i], q = pts[i + 1]; return [[p.r, p.y], [p.r + H[i][2], p.y + H[i][3]], [q.r + H[i + 1][0], q.y + H[i + 1][1]], [q.r, q.y]]; };
+const bez = (c, t) => { const u = 1 - t, k = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t]; return [0, 1].map(j => c[0][j] * k[0] + c[1][j] * k[1] + c[2][j] * k[2] + c[3][j] * k[3]); };
+// делит отрезок i в точке t, форма линии не меняется
+export function split(pts, i, t) {
+  const H = handles(pts), c = ctrl(pts, H, i), m = (a, b) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t)];
+  const ab = m(c[0], c[1]), bc = m(c[1], c[2]), cd = m(c[2], c[3]), l = m(ab, bc), r = m(bc, cd), o = m(l, r), out = pts.map(p => ({ ...p }));
+  out[i].h = [H[i][0], H[i][1], ab[0] - c[0][0], ab[1] - c[0][1]]; out[i + 1].h = [cd[0] - c[3][0], cd[1] - c[3][1], H[i + 1][2], H[i + 1][3]];
+  out.splice(i + 1, 0, { r: o[0], y: o[1], c: false, h: [l[0] - o[0], l[1] - o[1], r[0] - o[0], r[1] - o[1]] }); return out;
+}
+// ближайшее к (r, y) место на линии
+export function nearest(pts, r, y) {
+  const H = handles(pts); let b = { d: 1e9, i: 0, t: 0 };
+  for (let i = 0; i < pts.length - 1; i++) { const c = ctrl(pts, H, i); for (let j = 0; j <= 100; j++) { const p = bez(c, j / 100), d = hypot(p[0] - r, p[1] - y); if (d < b.d) b = { d, i, t: j / 100 }; } }
+  return b;
+}
+export const reverse = pts => pts.map(p => p.h ? { ...p, h: [p.h[2], p.h[3], p.h[0], p.h[1]] } : { ...p }).reverse();
+// часть линии выше уровня y (от верхнего конца до первого пересечения)
+function above(pts, y) {
+  if (pts[0].y <= y) return null;
+  const H = handles(pts);
+  for (let i = 0; i < pts.length - 1; i++) {
+    const c = ctrl(pts, H, i);
+    for (let j = 1; j <= 60; j++) if (bez(c, j / 60)[1] <= y) {
+      let a = (j - 1) / 60, b = j / 60; for (let k = 0; k < 30; k++) { const m = (a + b) / 2; bez(c, m)[1] > y ? a = m : b = m; }
+      return b > .999 ? pts.slice(0, i + 2).map((p, k) => ({ ...p, h: H[k] })) : split(pts, i, b).slice(0, i + 2).map((p, k) => ({ ...p, h: p.h || H[k] }));
+    }
+  }
+  return pts.map((p, k) => ({ ...p, h: H[k] }));
+}
+// круг или квадрат на оси: y0 низ, y1 верх, R полуширина. Заменяет линию на своей высоте, остальное сохраняет.
+export function primitive(kind, pts, y0, y1, R) {
+  const cy = (y0 + y1) / 2, b = (y1 - y0) / 2, hole = min(R * .6, max(4, R * .3)), flip = q => reverse(q.map(p => ({ ...p, y: 2 * cy - p.y, h: p.h && [p.h[0], -p.h[1], p.h[2], -p.h[3]] })));
+  // верхняя половина; нижняя получается той же функцией на отражённой линии
+  const half = src => {
+    let up = above(src, y1), r = hole; if (up && src[0].y - y1 < 1.5) up = null;
+    if (kind === 'square') {
+      const p = { r: R, y: y1, c: true, h: [0, 0, 0, 0] }; if (!up) return [p];
+      const e = up[up.length - 1]; e.c = true; e.h[2] = e.h[3] = 0; if (abs(e.r - R) < .5 && abs(e.y - y1) < .5) return up; return [...up, p];
+    }
+    let y = y1, joined = false;
+    if (up) { for (let k = 0; k < 12; k++) { const u = above(src, y); if (!u) break; const e = u[u.length - 1]; if (e.r > R * .95) { r = hole; y = y1; joined = false; break; } r = e.r; y = cy + b * sqrt(1 - (r / R) ** 2); joined = true; } up = above(src, y) || up; }
+    const th = Math.asin(min(1, r / R)), d = PI / 2 - th, k = 4 / 3 * Math.tan(d / 4), p = { r, y: cy + b * cos(th), c: true, h: [0, 0, R * cos(th) * k, -b * sin(th) * k] };
+    half.k = k; if (!up) return [p];
+    const e = up[up.length - 1]; e.c = true; if (joined && hypot(e.r - p.r, e.y - p.y) < .6) { e.h = [e.h[0], e.h[1], p.h[2], p.h[3]]; return up; } e.h[2] = e.h[3] = 0; return [...up, p];
+  };
+  const top = half(pts), kt = half.k, bot = flip(half(flip(pts))), kb = half.k;
+  return [...top, ...(kind === 'square' ? [] : [{ r: R, y: cy, c: false, h: [0, b * kt, 0, -b * kb] }]), ...bot];
+}
+export function profile(pts, M = 420) {
+  const raw = [], H = handles(pts), steps = 40;
+  for (let i = 0; i < pts.length - 1; i++) { const c = ctrl(pts, H, i); for (let j = 0; j < steps; j++) { const p = bez(c, j / steps); raw.push({ r: p[0], y: p[1] }); } }
   raw.push({ ...pts[pts.length - 1] });
   raw.forEach(p => p.r = max(1, p.r));
   const S = [0];
