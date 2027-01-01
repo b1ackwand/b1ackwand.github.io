@@ -41,7 +41,7 @@ const orbit = new OrbitControls(cam, canvas); orbit.enableDamping = true; orbit.
 const key = new THREE.DirectionalLight('#fff4e6', 1); key.position.set(-2.2, 3.6, 2.6); key.castShadow = true; key.shadow.mapSize.set(2048, 2048); key.shadow.radius = 7; key.shadow.bias = -.0006; key.shadow.normalBias = .01;
 Object.assign(key.shadow.camera, { left: -1.6, right: 1.6, top: 2.2, bottom: -1.2, near: .5, far: 9 }); scene.add(key, key.target);
 const wallMat = new THREE.MeshStandardMaterial({ roughness: .96, side: THREE.DoubleSide, envMapIntensity: .5 });
-{ const p = []; for (let i = 0; i <= 14; i++) p.push(new THREE.Vector2(.001 + i * .43, 0)); for (let i = 1; i <= 24; i++) { const a = i / 24 * Math.PI / 2; p.push(new THREE.Vector2(6 + 3 * Math.sin(a), 3 - 3 * Math.cos(a))); } p.push(new THREE.Vector2(9, 12)); const w = new THREE.Mesh(new THREE.LatheGeometry(p, 72), wallMat); w.receiveShadow = true; scene.add(w); }
+{ const p = []; for (let i = 0; i <= 14; i++) p.push(new THREE.Vector2(i * .43, 0)); for (let i = 1; i <= 24; i++) { const a = i / 24 * Math.PI / 2; p.push(new THREE.Vector2(6 + 3 * Math.sin(a), 3 - 3 * Math.cos(a))); } p.push(new THREE.Vector2(9, 12)); const w = new THREE.Mesh(new THREE.LatheGeometry(p, 72), wallMat); w.receiveShadow = true; scene.add(w); }
 const lampLights = Array.from({ length: 3 }, (_, i) => { const l = new THREE.PointLight('#fff', 0, 0, 2); if (!i) { l.castShadow = true; l.shadow.mapSize.set(1024, 1024); l.shadow.radius = 5; l.shadow.bias = -.002; l.shadow.camera.near = .02; l.shadow.camera.far = 16; } scene.add(l); return l; });
 const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }), composer = new EffectComposer(renderer, target);
 const bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), .22, .75, .82); composer.addPass(new RenderPass(scene, cam)); composer.addPass(bloom); composer.addPass(new OutputPass());
@@ -124,7 +124,7 @@ class Lamp {
       if (!m.pos.length) continue; const geo = toGeo(m); let mat = MAT[m.mat];
       if (m.name === 'paper') { mat = this.paper; for (const k in m.attr) geo.setAttribute(k, new THREE.BufferAttribute(new Float32Array(m.attr[k]), 1)); glow(geo, G.lights); }
       else if (!m.smooth) mat = mat.clone(), mat.flatShading = true;
-      const o = new THREE.Mesh(geo, mat); o.name = m.name; o.receiveShadow = !['bulb', 'paper'].includes(m.name); o.castShadow = !['bulb', 'ribs', 'socket', 'frame', 'rings'].includes(m.name); if (['paper', 'cord', 'cord_parts'].includes(m.name)) o.customDistanceMaterial = noPoint; this.group.add(o);
+      const o = new THREE.Mesh(geo, mat); o.name = m.name; o.receiveShadow = !['bulb', 'paper'].includes(m.name); o.castShadow = !['bulb', 'ribs', 'socket', 'frame', 'rings'].includes(m.name); if (['paper', 'cord', 'cord_parts', 'stand'].includes(m.name)) o.customDistanceMaterial = noPoint; this.group.add(o);
     }
     const P = G.sh.P, per = P.rMax * 6.283, u = this.paper.userData.u, k = JSON.stringify([S.paper.color, S.paper.fiber, S.paper.print, S.paper.ink, S.paper.size, per | 0, P.L | 0]);
     if (k !== this.key && q === 1) { this.key = k; bakeColor(this.cv, S, G, tex); this.map?.dispose(); this.map = new THREE.CanvasTexture(this.cv); this.map.colorSpace = THREE.SRGBColorSpace; this.map.wrapS = THREE.RepeatWrapping; this.map.anisotropy = 8; const had = !!this.paper.map; this.paper.map = this.map; if (!had) this.paper.needsUpdate = true; }
