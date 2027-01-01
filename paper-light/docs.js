@@ -10,6 +10,7 @@ const RU = 'абвгдеёжзийклмнопрстуфхцчшщъыьэюя',
 // стандартные шрифты PDF знают только латиницу
 export const latin = s => [...String(s)].map(c => { const i = RU.indexOf(c.toLowerCase()); if (i < 0) return c; const l = LAT[i]; return c === c.toLowerCase() ? l : l.charAt(0).toUpperCase() + l.slice(1); }).join('').replace(/⌀\s?/g, 'Diam. ').replace(/’/g, "'").replace(/[^\x20-\x7e\xa0-\xff]/g, '');
 
+const wrap = (s, w, size, f = 'serif') => { const o = []; let l = ''; for (const k of latin(s).split(' ')) { if (l && width(l + ' ' + k, size, f) > w) { o.push(l); l = k; } else l = l ? l + ' ' + k : k; } return [...o, l]; };
 class Sheet {
   constructor() { this.ops = []; }
   rect(x, y, w, h, fill = 'ink') { this.ops.push({ t: 'p', pts: [[x, y], [x + w, y], [x + w, y + h], [x, y + h]], fill, close: 1 }); }
@@ -166,8 +167,11 @@ function cutting(S, G, B, bill) {
   dim(P, x0 + p.rMax * k + 9, y0, x0 + p.rMax * k + 9, y0 + p.H * k, cm(p.H)); dim(P, x0, y0 + p.H * k + 7, x0 + p.rMax * k, y0 + p.H * k + 7, cm(p.rMax));
   const yb = y0 + max(len * k + 6, p.H * k + 7) + 12; P.text(X, yb, `Paper strip, cut ${B.N}`, { size: 4, anchor: .5 }); P.text(x0 + p.rMax * k / 2 + 6, yb, 'Mould plate, cut 8', { size: 4, anchor: .5 });
   P.text(W - 14, yb, `Scale 1:${+(10 / k).toFixed(1)}`, { size: 4, anchor: 1 });
-  let y = yb + 6; P.line(14, y, W - 14, y, { w: .8 }); const rh = min(8.4, (H - 20 - y) / bill.length);
-  for (const [a, b, c] of bill) { y += rh; P.text(14, y - rh * .28, a, { size: 3.5, font: 'bold' }); P.text(70, y - rh * .28, b.charAt(0).toUpperCase() + b.slice(1), { size: 3.3 }); P.text(W - 14, y - rh * .28, c, { size: 3.6, anchor: 1 }); P.line(14, y, W - 14, y, { w: .15 }); }
+  let y = yb + 6; P.line(14, y, W - 14, y, { w: .8 }); const sz = 3.3, lh = 4.1;
+  // описание переносится на новую строку, если не помещается до колонки с количеством
+  const rows = bill.map(([a, b, c]) => { const x = max(70, 14 + width(latin(a), 3.5, 'bold') + 4); return { a, c, x, ls: wrap(b.charAt(0).toUpperCase() + b.slice(1), W - 14 - width(latin(c), 3.6, 'serif') - 5 - x, sz) }; });
+  const more = rows.reduce((n, r) => n + r.ls.length - 1, 0) * lh, rh = min(8.4, (H - 20 - y - more) / rows.length);
+  for (const { a, c, x, ls } of rows) { const t = y + rh * .72; ls.forEach((l, i) => P.text(x, t + i * lh, l, { size: sz })); P.text(14, t, a, { size: 3.5, font: 'bold' }); P.text(W - 14, t, c, { size: 3.6, anchor: 1 }); y += rh + (ls.length - 1) * lh; P.line(14, y, W - 14, y, { w: .15 }); }
   P.rect(0, H - 12, W, 12); return P;
 }
 export const lampSheets = (S, G, B, bill) => [views(S, G, B), assembly(S, G, B), cutting(S, G, B, bill)];
