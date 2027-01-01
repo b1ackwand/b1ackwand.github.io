@@ -39,6 +39,53 @@ export function nearest(pts, r, y) {
   return b;
 }
 export const reverse = pts => pts.map(p => p.h ? { ...p, h: [p.h[2], p.h[3], p.h[0], p.h[1]] } : { ...p }).reverse();
+// наименьший радиус линии: самое узкое место просвета не уже S.open с учётом сечения и сплющивания
+export function minR(S) {
+  const rho = section(S.sec); let k = 1; for (let i = 0; i < 360; i++) k = min(k, rho(TAU * i / 360));
+  return min(40, S.open / 2 / (k * min(1, S.sec.oval)));
+}
+// не пускает точки и усики ближе r0 к оси
+export function keepOpen(pts, r0) {
+  const H = handles(pts); let out = pts.map(p => ({ ...p, r: max(r0, p.r), ...(p.h ? { h: [...p.h] } : {}) }));
+  const fit = (p, h) => { for (const k of [0, 2]) if (p.r + h[k] < r0) { const f = (p.r - r0) / -h[k]; if (f > .2) { h[k] *= f; h[k + 1] *= f; } else { h[k] = 0; if (!p.c) h[2 - k] = 0; } } return h; };
+  out.forEach(p => p.h && fit(p, p.h));
+  if (pts.length > 1 && profile(out, 400, 0).rMin < r0 - .02) out = out.map((p, i) => p.h ? p : { ...p, h: fit(p, pts[i].r < r0 ? handles(out)[i] : H[i]) });
+  return out;
+}
+// первое самопересечение: [отрезок, t, отрезок, t]
+function crossing(pts) {
+  const H = handles(pts), C = [], Q = [], n = 40; for (let i = 0; i < pts.length - 1; i++) { const c = ctrl(pts, H, i); C.push(c); Q.push(Array.from({ length: n + 1 }, (_, j) => bez(c, j / n))); }
+  const box = C.map(c => [0, 1].map(k => [min(...c.map(p => p[k])), max(...c.map(p => p[k]))])), far = (a, b) => [0, 1].some(k => a[k][0] > b[k][1] || b[k][0] > a[k][1]);
+  for (let i = 0; i < C.length; i++) for (let a = 0; a < n; a++) {
+    let hit = null; const p = Q[i][a], p2 = Q[i][a + 1], dx = p2[0] - p[0], dy = p2[1] - p[1];
+    for (let j = i; j < C.length; j++) {
+      if (j > i && far(box[i], box[j])) continue;
+      for (let b = j === i ? a + 2 : j === i + 1 && a === n - 1 ? 1 : 0; b < n; b++) {
+        const q = Q[j][b], q2 = Q[j][b + 1], ex = q2[0] - q[0], ey = q2[1] - q[1], det = dx * ey - dy * ex; if (abs(det) < 1e-9) continue;
+        const u = ((q[0] - p[0]) * ey - (q[1] - p[1]) * ex) / det, v = ((q[0] - p[0]) * dy - (q[1] - p[1]) * dx) / det;
+        if (u >= 0 && u < 1 && v >= 0 && v < 1 && (!hit || u <= hit[4])) hit = [i, (a + u) / n, j, (b + v) / n, u];
+      }
+    }
+    if (hit) return hit;
+  }
+  return null;
+}
+// вырезает петли: линия доходит до пересечения и сразу идёт дальше. cut = вырезанные куски, ok = false, если в петле оказалась сама лампа
+export function untangle(pts) {
+  const P0 = profile(pts, 200), cut = []; let out = pts;
+  for (let k = 0; k < 30; k++) {
+    const x = crossing(out); if (!x) break; const [i, t0, j, u0] = x, t = clamp(t0, 1e-4, 1 - 1e-4), u = clamp(u0, 1e-4, 1 - 1e-4);
+    const A = split(out, i, t).slice(0, i + 2), B = split(out, j, u).slice(j + 1), e = A[A.length - 1], f = B[0];
+    const all = split(out, j, u), lost = i === j ? split(all, i, t / u).slice(i + 1, i + 3) : split(all, i, t).slice(i + 1, j + 3); cut.push(lost);
+    out = [...A.slice(0, -1), { r: (e.r + f.r) / 2, y: (e.y + f.y) / 2, c: true, h: [e.h[0], e.h[1], f.h[2], f.h[3]] }, ...B.slice(1)];
+  }
+  const P = cut.length ? profile(out, 200) : P0; return { pts: out, cut, ok: !cut.length || (P.H >= 4 && P.H > P0.H * .4 && P.L > P0.L * .35 && !crossing(out)) };
+}
+// просвет и петли вместе: после среза соседние точки сглаживаются заново, поэтому проверяем повторно
+export function tidy(pts, r0) {
+  let cut = [], ok = true; for (let k = 0; k < 4; k++) { const X = untangle(keepOpen(pts, r0)); pts = X.pts; cut = cut.concat(X.cut); ok &&= X.ok; if (!X.cut.length || !ok) break; }
+  return { pts, cut, ok };
+}
 // часть линии выше уровня y (от верхнего конца до первого пересечения)
 function above(pts, y) {
   if (pts[0].y <= y) return null;
@@ -53,8 +100,9 @@ function above(pts, y) {
   return pts.map((p, k) => ({ ...p, h: H[k] }));
 }
 // круг или квадрат на оси: y0 низ, y1 верх, R полуширина. Заменяет линию на своей высоте, остальное сохраняет.
-export function primitive(kind, pts, y0, y1, R) {
-  const cy = (y0 + y1) / 2, b = (y1 - y0) / 2, hole = min(R * .6, max(4, R * .3)), flip = q => reverse(q.map(p => ({ ...p, y: 2 * cy - p.y, h: p.h && [p.h[0], -p.h[1], p.h[2], -p.h[3]] })));
+export function primitive(kind, pts, y0, y1, R, r0 = 5) {
+  R = max(R, kind === 'circle' ? r0 * 1.25 : r0);
+  const cy = (y0 + y1) / 2, b = (y1 - y0) / 2, hole = max(r0, R * .3), flip = q => reverse(q.map(p => ({ ...p, y: 2 * cy - p.y, h: p.h && [p.h[0], -p.h[1], p.h[2], -p.h[3]] })));
   // верхняя половина; нижняя получается той же функцией на отражённой линии
   const half = src => {
     let up = above(src, y1), r = hole; if (up && src[0].y - y1 < 1.5) up = null;
@@ -71,11 +119,11 @@ export function primitive(kind, pts, y0, y1, R) {
   const top = half(pts), kt = half.k, bot = flip(half(flip(pts))), kb = half.k;
   return [...top, ...(kind === 'square' ? [] : [{ r: R, y: cy, c: false, h: [0, b * kt, 0, -b * kb] }]), ...bot];
 }
-export function profile(pts, M = 420) {
+export function profile(pts, M = 420, lo = 1) {
   const raw = [], H = handles(pts), steps = 40;
   for (let i = 0; i < pts.length - 1; i++) { const c = ctrl(pts, H, i); for (let j = 0; j < steps; j++) { const p = bez(c, j / steps); raw.push({ r: p[0], y: p[1] }); } }
   raw.push({ ...pts[pts.length - 1] });
-  raw.forEach(p => p.r = max(1, p.r));
+  raw.forEach(p => p.r = max(lo, p.r));
   const S = [0];
   for (let i = 1; i < raw.length; i++) S.push(S[i - 1] + hypot(raw[i].r - raw[i - 1].r, raw[i].y - raw[i - 1].y));
   const L = S[S.length - 1], R = new Float64Array(M + 1), Y = new Float64Array(M + 1);
@@ -392,6 +440,8 @@ export function bom(S, G) {
   const T = [];
   T.push(clear < 1 ? [2, 'The bulb touches the paper or sticks out of the form. Use a smaller bulb or widen the neck'] : clear < 4 ? [1, `${clear.toFixed(1)} cm between bulb and paper. Aim for at least 4 cm and use LED only`] : [0, `${clear.toFixed(1)} cm between bulb and paper`]);
   T.push(open < B.r * 2 + 1 ? [2, `The bulb will not fit through the ${open.toFixed(0)} cm opening`] : [0, `The bulb fits through the ${open.toFixed(0)} cm opening`]);
+  const pass = 2 * P.rMin * S.open / 2 / minR(S);
+  T.push(pass < S.open - .2 ? [2, `The narrowest passage is ${pass.toFixed(0)} cm, less than the ${S.open} cm minimum. The mould may not come out and warm air may not escape`] : [0, `The narrowest passage is ${pass.toFixed(0)} cm, enough for the mould and warm air`]);
   T.push(across < 1 ? [2, `A ${sw.toFixed(0)} cm strip is wider than the sheet. Add more strips`] : sw > 16 && S.sec.kind !== 'poly' ? [1, `${sw.toFixed(0)} cm strips are wide for a curved form, the paper will pucker`] : [0, `${sw.toFixed(1)} cm strips will follow the form`]);
   if (rb.count) T.push(S.ribs.gap > 6 ? [1, `A ${S.ribs.gap} cm rib spacing is wide, the paper will sag`] : [0, `A ${rb.gap.toFixed(1)} cm rib spacing holds the paper`]);
   else T.push([1, 'Without ribs only the hoops and stretcher hold the form. Use paper above 60 g/m²']);
@@ -449,7 +499,7 @@ export function zip(files) {
 /* ---------- Библиотека форм ---------- */
 const pt = a => a.map(([r, y, c]) => ({ r, y, c: !!c }));
 const ball = (R, k, open) => { const a0 = Math.asin(open / R); return Array.from({ length: 9 }, (_, i) => { const a = a0 + (PI - 2 * a0) * i / 8; return [+(R * sin(a)).toFixed(1), +(R * k * (1 + cos(a))).toFixed(1)]; }); };
-export const DEF = {
+export const DEF = { open: 10,
   name: 'Lamp', type: 'table', drop: 60, pts: [],
   sec: { kind: 'round', n: 6, soft: .3, oval: 1, twist: 0, bend: 0, wave: 0 },
   ribs: { mode: 'spiral', gap: 1.6, d: 1.6, dark: .6 },
@@ -459,10 +509,10 @@ export const DEF = {
 };
 const mk = (name, type, pts, o = {}) => { const s = structuredClone(DEF); Object.assign(s, { name, type, pts: pt(pts) }); for (const k in o) typeof o[k] === 'object' ? Object.assign(s[k], o[k]) : s[k] = o[k]; return s; };
 export const PRESETS = [
-  mk('Pebble', 'table', [[6, 34], [17, 31], [25, 20], [22, 7], [9, 0]], { sec: { oval: .82, bend: 0, wave: -2 }, ribs: { mode: 'free', gap: 1.7 }, paper: { crumple: .4, strips: 14 }, stand: { kind: 'wire', h: 9, n: 3, splay: 4 } }),
+  mk('Pebble', 'table', [[6.1, 34], [17, 31], [25, 20], [22, 7], [9, 0]], { sec: { oval: .82, bend: 0, wave: -2 }, ribs: { mode: 'free', gap: 1.7 }, paper: { crumple: .4, strips: 14 }, stand: { kind: 'wire', h: 9, n: 3, splay: 4 } }),
   mk('Full Moon', 'ceiling', ball(27, .97, 6), { ribs: { gap: 1.4 }, paper: { strips: 16, crumple: .15 }, drop: 50 }),
   mk('Drum', 'table', [[8, 30], [19, 28.5, 1], [20.5, 15], [19, 1.5, 1], [8, 0]], { ribs: { mode: 'rings', gap: 2 }, stand: { kind: 'wood', h: 13, n: 3, splay: 3, d: 14, mat: 'wood' }, paper: { strips: 14 } }),
-  mk('Pumpkin', 'table', [[5, 27], [15, 26], [25, 15], [19, 3], [9, 0]], { sec: { kind: 'lobe', n: 9, soft: .25 }, ribs: { mode: 'rings', gap: 1.5 }, paper: { strips: 18, crumple: .3, color: '#f3dfba' }, stand: { kind: 'none' } }),
+  mk('Pumpkin', 'table', [[6.6, 27], [15, 26], [25, 15], [19, 3], [9, 0]], { sec: { kind: 'lobe', n: 9, soft: .25 }, ribs: { mode: 'rings', gap: 1.5 }, paper: { strips: 18, crumple: .3, color: '#f3dfba' }, stand: { kind: 'none' } }),
   mk('Flat Stone', 'ceiling', [[7, 22], [26, 18], [40, 10], [27, 3], [9, 0]], { ribs: { mode: 'free', gap: 1.9 }, sec: { oval: .86 }, paper: { strips: 22, crumple: .35 }, drop: 45 }),
   mk('Crumple', 'table', [[6, 33], [18, 31], [24, 18], [19, 4], [9, 0]], { ribs: { mode: 'none' }, sec: { kind: 'poly', n: 5, soft: .7, wave: 2 }, paper: { crumple: .95, strips: 10, gsm: 70 }, stand: { kind: 'post', h: 15, base: 17, shape: 'stone', d: 10 } }),
   mk('Spindle', 'floor', [[5, 118], [13, 92], [20, 52], [15, 18], [7, 0]], { sec: { bend: 4, wave: 5 }, ribs: { mode: 'free', gap: 2.3, d: 2 }, paper: { strips: 12, crumple: .35 }, stand: { kind: 'wire', h: 16, n: 4, splay: 8, d: 6 }, bulb: { n: 2 } }),
@@ -470,5 +520,5 @@ export const PRESETS = [
   mk('Twisted Tower', 'floor', [[13, 126], [15, 122, 1], [14, 62], [16, 4, 1], [13, 0]], { sec: { kind: 'poly', n: 4, soft: .22, twist: 110 }, ribs: { mode: 'rings', gap: 2.6, d: 2 }, paper: { strips: 8, crumple: .2 }, stand: { kind: 'cross', h: 7, splay: 3, d: 14, mat: 'wood' }, bulb: { n: 3 } }),
   mk('Three Beads', 'ceiling', [[5, 84], [15, 74], [15, 66], [7, 57, 1], [19, 45], [19, 35], [7, 25, 1], [13, 16], [12, 7], [5, 0]], { ribs: { gap: 1.7 }, paper: { strips: 12, crumple: .2 }, drop: 40, bulb: { shape: 'candle', n: 3 } }),
   mk('Mushroom', 'table', [[5, 21], [17, 18], [26, 9], [25, 3], [18, 0, 1], [9, 1]], { ribs: { gap: 1.3 }, paper: { strips: 18, crumple: .2 }, stand: { kind: 'post', h: 30, base: 18, shape: 'dome', d: 14 } }),
-  mk('Sail', 'floor', [[7, 74], [22, 62], [25, 36], [14, 12], [7, 0]], { sec: { oval: .5, bend: -7 }, ribs: { mode: 'free', gap: 2.4, d: 2 }, paper: { strips: 14, crumple: .4 }, stand: { kind: 'post', h: 62, base: 28, shape: 'disc', d: 14 } })
+  mk('Sail', 'floor', [[10, 74], [22, 62], [25, 36], [14, 12], [10, 0]], { sec: { oval: .5, bend: -7 }, ribs: { mode: 'free', gap: 2.4, d: 2 }, paper: { strips: 14, crumple: .4 }, stand: { kind: 'post', h: 62, base: 28, shape: 'disc', d: 14 } })
 ];

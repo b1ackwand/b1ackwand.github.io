@@ -23,10 +23,11 @@ function sane(o) {
   const merge = (d, v) => { for (const k in d) { if (k === 'pts' || v?.[k] === undefined) continue; if (typeof d[k] === 'object') merge(d[k], v[k]); else if (typeof v[k] === typeof d[k] && (typeof v[k] !== 'number' || isFinite(v[k]))) d[k] = v[k]; } };
   merge(s, o); s.pts = pts; s.name = s.name.slice(0, 40); return s;
 }
+let ends0 = null; // линия до начала движения ползунка
 let S = sane(store.get('current')) || clone(E.PRESETS[0]);
 const V = Object.assign({ on: true, mode: 'lamp', dims: false, room: .35, bg: '#5d3f2d', power: 1, tab: 'form' }, store.get('view', {}));
 let undo = [], redo = [], last = JSON.stringify(S);
-function commit() { const j = JSON.stringify(S); if (j === last) return; undo.push(last); if (undo.length > 80) undo.shift(); redo = []; last = j; store.set('current', S); bars(); }
+function commit() { ends0 = null; const j = JSON.stringify(S); if (j === last) return; undo.push(last); if (undo.length > 80) undo.shift(); redo = []; last = j; store.set('current', S); bars(); }
 function travel(a, b) { if (pen.length) { if (a === undo) penBack(); return; } if (!a.length) return; manual = false; b.push(last); last = a.pop(); S = JSON.parse(last); store.set('current', S); sel = -1; panel(); refresh(); bars(); }
 
 /* ================= Сцена ================= */
@@ -187,7 +188,7 @@ function refresh(fast = false) {
   if (fast) { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; rebuild(.5); }); clearTimeout(hiT); hiT = setTimeout(() => rebuild(1), 220); }
   else { clearTimeout(hiT); rebuild(1); }
 }
-function rebuild(q) { const G = lamp.set(S, q); lights(); look(); dims(); dirty = true; editor(); if (q === 1) { B = E.bom(S, G); spec(); } else summary(E.bom(S, G)); }
+function rebuild(q) { const G = lamp.set(drag ? { ...S, pts: E.untangle(S.pts).pts } : S, q); lights(); look(); dims(); dirty = true; editor(); if (q === 1) { B = E.bom(S, G); spec(); } else summary(E.bom(S, G)); }
 
 /* ================= Панель ================= */
 const TABS = { form: 'Form', ribs: 'Ribs', paper: 'Paper', stand: 'Base', light: 'Light' };
@@ -196,7 +197,7 @@ const sl = (p, label, a, b, step, un = '', show, o = {}) => ({ t: 'sl', p, label
 const pct = { view: v => Math.round(v * 100), read: v => v / 100 }, lampOnly = s => s.type !== 'ceiling', st = (...k) => s => s.type !== 'ceiling' && k.includes(s.stand.kind);
 const extent = s => { const P = E.profile(s.pts, 200); return P; };
 const CT = {
-  form: [{ t: 'ed' }, sl('@H', 'Shade height', 10, 180, 1, 'cm'), sl('@D', 'Diameter', 10, 120, 1, 'cm'), { t: 'hr' },
+  form: [{ t: 'ed' }, sl('@H', 'Shade height', 10, 180, 1, 'cm'), sl('@D', 'Diameter', 10, 120, 1, 'cm'), sl('open', 'Minimum opening', 6, 30, 1, 'cm'), { t: 'hr' },
     sg('sec.kind', 'Cross section', { round: 'Round', poly: 'Faceted', lobe: 'Lobed' }), sl('sec.n', 'Sides', 3, 16, 1, '', s => s.sec.kind !== 'round'), sl('sec.soft', 'Softness', 0, 1, .01, '%', s => s.sec.kind !== 'round', pct), sl('sec.oval', 'Depth to width', .3, 1, .01, '%', null, pct), { t: 'hr' },
     sl('sec.twist', 'Twist', -270, 270, 5, '°', s => s.sec.kind !== 'round' || s.sec.oval < 1), sl('sec.bend', 'Bend', -30, 30, .5, 'cm'), sl('sec.wave', 'Wave', -20, 20, .5, 'cm')],
   ribs: [sg('ribs.mode', 'Ribbing', { spiral: 'Spiral', rings: 'Rings', free: 'Irregular', none: 'No ribs' }), sl('ribs.gap', 'Spacing', .8, 8, .1, 'cm', s => s.ribs.mode !== 'none'), sl('ribs.d', 'Rod thickness', .8, 5, .1, 'mm', s => s.ribs.mode !== 'none'), sl('ribs.dark', 'Visibility through paper', 0, 1, .01, '%', s => s.ribs.mode !== 'none', pct),
@@ -213,7 +214,9 @@ const CT = {
 const get = p => p === '@H' ? extent(S).H : p === '@D' ? extent(S).rMax * 2 : p.startsWith('v.') ? V[p.slice(2)] : path(S, p);
 function setv(p, v, fast) {
   if (p.startsWith('v.')) { V[p.slice(2)] = v; store.set('view', V); lights(); dirty = true; return; }
+  const form = p === '@D' || p === 'open' || p.startsWith('sec.'); if (form) { ends0 ??= clone(S.pts); S.pts = clone(ends0); }
   if (p === '@H') { const e = extent(S), k = v / e.H; S.pts.forEach(q => { q.y = (q.y - e.yMin) * k; if (q.h) { q.h[1] *= k; q.h[3] *= k; } }); } else if (p === '@D') { const k = v / (extent(S).rMax * 2); S.pts.forEach(q => { q.r = Math.max(1, q.r * k); if (q.h) { q.h[0] *= k; q.h[2] *= k; } }); } else put(S, p, v);
+  if (form) S.pts = E.keepOpen(S.pts, E.minR(S));
   refresh(fast);
 }
 const cid = p => 'c-' + p.replace(/[^\w]/g, '-').replace('cord-on', 'cable');
@@ -253,6 +256,7 @@ $('lname').oninput = e => { S.name = e.target.value; }; $('lname').onchange = ()
 const TOOLS = { select: ['Select and edit', 'V', '<path d="M5 2l11 8-5 1 3 6-2 1-3-6-4 4z"/>'], pen: ['Pen', 'P', '<path d="M3 17l2-8 6-3 3 3-3 6zM3 17l6-6M11 6l3-3 3 3-3 3"/>'], circle: ['Circle', 'L', '<circle cx="10" cy="10" r="7"/>'], square: ['Square', 'M', '<rect x="3.5" y="3.5" width="13" height="13"/>'], free: ['Freehand', 'N', '<path d="M3 14c2-9 5-10 6-6s-3 8 0 8 3-6 8-8"/>'] };
 const HINT = { select: 'Drag points or handles. Click the line to add a point. Grid is 10 cm.', pen: 'Click for straight lines, drag for curves. The new line replaces the profile.', circle: 'Drag to place a circle: it replaces the profile at its height. Click to turn the whole lamp into a circle.', square: 'Drag to place a square: it replaces the profile at its height. Click to turn the whole lamp into a square.', free: 'Draw one line to the right of the axis, top to bottom.' };
 let sel = -1, box = null, drag = null, ink = [], tool = 'select', pen = [], hover = null, shp = null, manual = false, note = '';
+const CUT = 'The line crossed itself, so the extra loop was cut off.', LOST = 'The line crosses itself so that most of the lamp would be cut off. Move the points apart.';
 const r1 = v => Math.round(v * 10) / 10, unit = () => box[2] / ($('ed').getBoundingClientRect().width || 360);
 // Shift держит направление кратным 45 градусам
 const ortho = (x, y) => { const l = Math.hypot(x, y), a = Math.round(Math.atan2(y, x) / (Math.PI / 4)) * Math.PI / 4; return [Math.cos(a) * l, Math.sin(a) * l]; };
@@ -262,6 +266,7 @@ function editor() {
   else if (Math.abs(box[2] / box[3] - asp) > .01) { const [x, y, w, h] = box, w2 = Math.max(w, h * asp), h2 = w2 / asp; box = [x - (w2 - w) / 2, y - (h2 - h) / 2, w2, h2]; }
   const u = box[2] / (r.width || 360), line = (Q, k = 1) => Array.from(Q.R, (v, i) => `${(v * k).toFixed(2)},${(-Q.Y[i]).toFixed(2)}`), rp = line(P), lp = line(P, -1).reverse();
   const step = box[3] > 400 ? 50 : 10; let g = ''; for (let x = Math.ceil(box[0] / step) * step; x < box[0] + box[2]; x += step) g += `M${x},${box[1]}v${box[3]}`; for (let y = Math.ceil(box[1] / step) * step; y < box[1] + box[3]; y += step) g += `M${box[0]},${y}h${box[2]}`;
+  const r0 = E.minR(S), red = q => E.untangle(q).cut.map(c => path(`M${line(E.profile(c, 80)).join('L')}`, '#ff6a4a', 2.6, `stroke-dasharray="${u * 5} ${u * 3}"`)).join('');
   const path = (d, col, w, x = '') => `<path d="${d}" fill="none" stroke="${col}" stroke-width="${u * w}" pointer-events="none" ${x}/>`;
   const dot = (p, on) => { const s = u * (on ? 7 : 5.5), a = `fill="${on ? '#ffb867' : '#1b1714'}" stroke="${on ? '#ffb867' : '#f3ede2'}" stroke-width="${u * 1.6}" pointer-events="none"`; return p.c ? `<rect x="${p.r - s}" y="${-p.y - s}" width="${s * 2}" height="${s * 2}" ${a}/>` : `<circle cx="${p.r}" cy="${-p.y}" r="${s}" ${a}/>`; };
   const whisk = (p, h, k, hit) => Math.hypot(h[k], h[k + 1]) < u * 2 ? '' : path(`M${p.r},${-p.y}l${h[k]},${-h[k + 1]}`, '#ffb867', 1.2) + `<circle cx="${p.r + h[k]}" cy="${-p.y - h[k + 1]}" r="${u * 4}" fill="#ffb867" pointer-events="none"/>` + (hit ? `<circle class="hit" data-h="${k}" cx="${p.r + h[k]}" cy="${-p.y - h[k + 1]}" r="${u * 12}"/>` : '');
@@ -269,16 +274,17 @@ function editor() {
   if (!draft) {
     const H = E.handles(S.pts), n = S.pts.length - 1; if (sel > n) sel = -1;
     top = `<path class="hot" d="M${rp.join('L')}" stroke-width="${u * 20}"/>` + path(`M${rp.join('L')}`, '#f3ede2', 2) + S.pts.map((p, i) => dot(p, i === sel) + `<circle class="hit" data-k="${i}" tabindex="0" role="button" aria-label="Point ${i + 1}: radius ${p.r.toFixed(0)}, height ${p.y.toFixed(0)} cm" cx="${p.r}" cy="${-p.y}" r="${u * 12}"/>`).join('');
+    if (drag) top += red(S.pts);
     if (sel >= 0) top += (sel ? whisk(S.pts[sel], H[sel], 0, 1) : '') + (sel < n ? whisk(S.pts[sel], H[sel], 2, 1) : '');
   } else if (pen.length) {
     const d = q => `M${line(E.profile(q, 160)).join('L')}`, l = pen[pen.length - 1];
-    if (pen.length > 1) top += path(d(pen), '#ffb867', 2.4);
+    if (pen.length > 1) top += path(d(pen), '#ffb867', 2.4) + red(pen);
     if (hover && !drag) top += path(d([l, { ...hover, c: true, h: [0, 0, 0, 0] }]), '#ffb867', 1.2, `stroke-dasharray="${u * 4} ${u * 4}"`);
     top += pen.map((p, i) => dot(p, i === pen.length - 1)).join('') + (l.h[0] || l.h[1] ? whisk(l, l.h, 0) : '') + whisk(l, l.h, 2);
   } else if (shp) { const Q = E.profile(shp, 160); top = path(`M${line(Q).join('L')}`, '#ffb867', 2.4) + path(`M${line(Q, -1).join('L')}`, '#ffb867', 1.4); }
   else if (ink.length) top = path(`M${ink.map(p => p.join(',')).join('L')}`, '#ffb867', 2.4);
   ed.setAttribute('viewBox', box.join(' ')); ed.setAttribute('class', tool);
-  ed.innerHTML = path(g, '#3a332c', 1) + `<path d="M${rp.join('L')}L${lp.join('L')}Z" fill="#ffd9a0" fill-opacity="${draft ? .07 : .16}"/>` + path(`M${lp.join('L')}`, '#7d7264', 1.4) + (draft ? path(`M${rp.join('L')}`, '#7d7264', 1.4) : '') + path(`M0,${box[1]}v${box[3]}`, '#7d7264', 1, `stroke-dasharray="${u * 5} ${u * 5}"`) + top;
+  ed.innerHTML = `<rect x="${-r0}" y="${box[1]}" width="${r0 * 2}" height="${box[3]}" fill="#ff6a4a" fill-opacity=".07"/>` + path(g, '#3a332c', 1) + `<path d="M${rp.join('L')}L${lp.join('L')}Z" fill="#ffd9a0" fill-opacity="${draft ? .07 : .16}"/>` + path(`M${lp.join('L')}`, '#7d7264', 1.4) + (draft ? path(`M${rp.join('L')}`, '#7d7264', 1.4) : '') + path(`M0,${box[1]}v${box[3]}`, '#7d7264', 1, `stroke-dasharray="${u * 5} ${u * 5}"`) + top;
   document.querySelectorAll('#tools [data-tool]').forEach(b => b.setAttribute('aria-pressed', b.dataset.tool === tool)); $('work').classList.toggle('wide', !!V.wide); $('e-wide').setAttribute('aria-pressed', !!V.wide);
   const p = draft ? null : S.pts[sel]; $('e-pt').hidden = draft; $('e-pen').hidden = tool !== 'pen'; $('e-done').disabled = pen.length < 2; $('e-back').disabled = $('e-cancel').disabled = !pen.length;
   $('e-corner').disabled = $('e-smooth').disabled = !p; $('e-corner').setAttribute('aria-pressed', !!p?.c); $('e-smooth').setAttribute('aria-pressed', !!p && !p.c); $('e-del').disabled = !p || S.pts.length < 3;
@@ -288,9 +294,17 @@ const epos = e => { const m = $('ed').getScreenCTM(), p = new DOMPoint(e.clientX
 // новая форма целиком: сверху вниз, низ на нуле
 function adopt(pts) {
   if (pts[0].y < pts[pts.length - 1].y) pts = E.reverse(pts);
+  const X = E.tidy(pts, E.minR(S)); if (!X.ok) { note = LOST; editor(); return false; } pts = X.pts;
   const P = E.profile(pts, 200); if (P.H < 4 || pts.length > MAXP) { note = P.H < 4 ? 'The shape is too flat. Make it at least 4 cm high.' : `Too many points, the limit is ${MAXP}.`; editor(); return false; }
   S.pts = pts.map(p => ({ r: r1(E.clamp(p.r, 1, 90)), y: r1(p.y - P.yMin), c: !!p.c, ...(p.h ? { h: p.h.map(v => Math.round(v * 100) / 100) } : {}) }));
-  pen = []; hover = null; sel = -1; tool = 'select'; manual = false; box = null; note = ''; rebuild(1); panel(); commit(); return true;
+  pen = []; hover = null; sel = -1; tool = 'select'; manual = false; box = null; note = X.cut.length ? CUT : ''; rebuild(1); panel(); commit(); return true;
+}
+// после правки точек: держим просвет, срезаем петли; если петля съела лампу, возвращаем прежнюю линию
+function settle() {
+  const X = E.tidy(S.pts, E.minR(S)), at = S.pts[sel];
+  if (!X.ok || X.pts.length > MAXP) { S.pts = JSON.parse(last).pts; note = LOST; if (sel >= S.pts.length) sel = -1; }
+  else { S.pts = X.pts; if (X.cut.length) { note = CUT; sel = S.pts.findIndex(p => p.r === at?.r && p.y === at?.y); } }
+  rebuild(1); commit();
 }
 function penBack() { pen.pop(); hover = null; editor(); }
 function setTool(t) { if (pen.length > 1 && t !== 'pen' && !adopt(pen)) return; if (t !== 'pen') pen = []; tool = t; sel = -1; note = ''; hover = null; editor(); }
@@ -298,13 +312,13 @@ function zoom(f, x = box[0] + box[2] / 2, y = box[1] + box[3] / 2) { if (!f) { m
 $('ctl').addEventListener('wheel', e => { if (!(e.ctrlKey || e.metaKey) || !$('ed')?.contains(e.target)) return; e.preventDefault(); const [x, y] = epos(e); zoom(Math.exp(E.clamp(e.deltaY, -60, 60) * .006), x, -y); }, { passive: false });
 $('ctl').addEventListener('pointerdown', e => {
   const ed = $('ed'); if (!ed || !ed.contains(e.target) || e.button || drag) return; const [x, y] = epos(e), d = e.target.dataset; note = '';
-  if (tool === 'free') { ink = [[Math.max(1, x), -y]]; drag = { ink: 1 }; }
+  if (tool === 'free') { ink = [[Math.max(E.minR(S), x), -y]]; drag = { ink: 1 }; }
   else if (tool === 'pen') {
     const side = x < 0 ? -1 : 1, l = pen[pen.length - 1]; let px = Math.abs(x), py = y;
     if (l && Math.hypot(l.r - px, l.y - y) < unit() * 10) { if (pen.length > 1) adopt(pen); e.preventDefault(); return; }
     if (pen.length >= MAXP) { note = `The limit is ${MAXP} points.`; editor(); return; }
     if (l && e.shiftKey) { const o = ortho(px - l.r, py - l.y); px = l.r + o[0]; py = l.y + o[1]; }
-    pen.push({ r: r1(E.clamp(px, 1, 90)), y: r1(py), c: true, h: [0, 0, 0, 0] }); drag = { pen: side };
+    pen.push({ r: r1(E.clamp(px, E.minR(S), 90)), y: r1(py), c: true, h: [0, 0, 0, 0] }); drag = { pen: side };
   }
   else if (tool !== 'select') { drag = { shape: 1, y, x: e.clientX, cy: e.clientY }; }
   else if (d.h) drag = { k: sel, h: +d.h };
@@ -315,13 +329,13 @@ $('ctl').addEventListener('pointerdown', e => {
 });
 addEventListener('pointermove', e => {
   if (!$('ed') || (!drag && !pen.length)) return; let [x, y] = epos(e); const u = unit();
-  if (!drag) { if (e.pointerType === 'touch') return; const l = pen[pen.length - 1]; x = Math.abs(x); if (e.shiftKey) { const o = ortho(x - l.r, y - l.y); x = l.r + o[0]; y = l.y + o[1]; } hover = $('ed').contains(e.target) ? { r: E.clamp(x, 1, 90), y } : null; editor(); return; }
-  if (drag.ink) { const l = ink[ink.length - 1]; if (Math.hypot(l[0] - x, l[1] + y) > box[2] / 150) ink.push([Math.max(1, x), -y]); editor(); return; }
+  if (!drag) { if (e.pointerType === 'touch') return; const l = pen[pen.length - 1]; x = Math.abs(x); if (e.shiftKey) { const o = ortho(x - l.r, y - l.y); x = l.r + o[0]; y = l.y + o[1]; } hover = $('ed').contains(e.target) ? { r: E.clamp(x, E.minR(S), 90), y } : null; editor(); return; }
+  if (drag.ink) { const l = ink[ink.length - 1]; if (Math.hypot(l[0] - x, l[1] + y) > box[2] / 150) ink.push([Math.max(E.minR(S), x), -y]); editor(); return; }
   if (drag.shape) { // почти равные стороны прилипают к правильной фигуре, Shift делает её всегда
     if (Math.hypot(e.clientX - drag.x, e.clientY - drag.cy) < 5) return; let R = E.clamp(Math.abs(x), 2, 90), h = y - drag.y; if (e.shiftKey || Math.abs(Math.abs(h) / (R * 2) - 1) < .07) h = (h < 0 ? -1 : 1) * R * 2;
-    const a = Math.min(drag.y, drag.y + h), b = Math.max(drag.y, drag.y + h); note = `${Math.round(R * 2)} × ${Math.round(b - a)} cm`; shp = b - a < 2 ? null : E.primitive(tool, S.pts, a, b, R); editor(); return; }
+    const a = Math.min(drag.y, drag.y + h), b = Math.max(drag.y, drag.y + h); note = `${Math.round(R * 2)} × ${Math.round(b - a)} cm`; shp = b - a < 2 ? null : E.primitive(tool, S.pts, a, b, R, E.minR(S)); editor(); return; }
   const aim = p => { let d = [x - p.r, y - p.y]; if (e.shiftKey) d = ortho(...d); return Math.hypot(...d) < u * 5 ? null : d; };
-  if (drag.pen) { x *= drag.pen; const p = pen[pen.length - 1], d = aim(p); if (!d) p.h = [0, 0, 0, 0], p.c = true; else if (e.altKey) { p.h[2] = d[0]; p.h[3] = d[1]; p.c = true; } else { p.h = [-d[0], -d[1], ...d]; p.c = false; } editor(); return; }
+  if (drag.pen) { x *= drag.pen; const p = pen[pen.length - 1], d = aim(p); if (!d) p.h = [0, 0, 0, 0], p.c = true; else if (e.altKey) { p.h[2] = d[0]; p.h[3] = d[1]; p.c = true; } else { p.h = [-d[0], -d[1], ...d]; p.c = false; } pen = E.keepOpen(pen, E.minR(S)); editor(); return; }
   const p = S.pts[drag.k]; if (!p) return;
   if (drag.h !== undefined) { const h = p.h = p.h || E.handles(S.pts)[drag.k], k = drag.h, o = 2 - k, d = aim(p) || [0, 0], l = Math.hypot(...d), m = Math.hypot(h[o], h[o + 1]); if (e.altKey) p.c = true; h[k] = d[0]; h[k + 1] = d[1]; if (!p.c && l) { h[o] = -d[0] / l * m; h[o + 1] = -d[1] / l * m; } }
   else if (drag.pull) { const d = aim(p); if (!d) return; p.h = [-d[0], -d[1], ...d]; p.c = false; const a = S.pts[drag.k - 1] || p, b = S.pts[drag.k + 1] || p; if (d[0] * (b.r - a.r) + d[1] * (b.y - a.y) < 0) p.h = [...d, -d[0], -d[1]]; }
@@ -330,14 +344,14 @@ addEventListener('pointermove', e => {
     if (e.shiftKey) Math.abs(x - drag.r) > Math.abs(y - drag.y) ? y = drag.y : x = drag.r;
     const was = [p.r, p.y]; p.r = r1(E.clamp(x, 1, 90)); p.y = r1(E.clamp(y, -box[1] - box[3], -box[1])); if (E.profile(S.pts, 200).H < 4) [p.r, p.y] = was;
   }
-  refresh(true); editor();
+  S.pts = E.keepOpen(S.pts, E.minR(S)); refresh(true); editor();
 });
 function drop(e) {
   if (!drag) return; const d = drag; drag = null;
   if (d.pen) { if (e.type === 'pointercancel') pen.pop(); editor(); return; }
   if (d.shape) {
     const q = shp, t = note; shp = null; note = ''; if (e.type === 'pointercancel') { editor(); return; }
-    if (q) adopt(q); else if (!t) { const P = E.profile(S.pts, 200), R = Math.min(90, P.H / 2), m = P.yMin + P.H / 2; adopt(E.primitive(tool, [{ r: 1, y: m }, { r: 1, y: m }], m - R, m + R, R)); } else editor(); return;
+    if (q) adopt(q); else if (!t) { const P = E.profile(S.pts, 200), R = Math.min(90, Math.max(E.minR(S) * 1.25, P.H / 2)), m = P.yMin + P.H / 2; adopt(E.primitive(tool, [{ r: 1, y: m }, { r: 1, y: m }], m - R, m + R, R, E.minR(S))); } else editor(); return;
   }
   if (d.ink) { let q = ink.map(([x, y]) => [x, -y]); ink = [];
     if (q.length > 5) { if (q[0][1] < q[q.length - 1][1]) q.reverse(); const eps = box[3] * .012, out = []; // Дуглас-Пекер
@@ -345,17 +359,17 @@ function drop(e) {
       out.push(q[0]); rdp(0, q.length - 1); adopt(out.slice(0, MAXP).map(([r, y]) => ({ r, y, c: false }))); } else editor();
     return;
   }
-  rebuild(1); panel(); commit();
+  settle(); panel();
 }
 addEventListener('pointerup', drop); addEventListener('pointercancel', drop); addEventListener('resize', () => editor());
 $('ctl').addEventListener('click', e => {
   const b = e.target.closest('button'), p = S.pts[sel]; if (!b) return; const t = b.dataset.tool, id = b.id;
   if (t) setTool(t); else if (b.dataset.z) zoom(+b.dataset.z);
   else if (id === 'e-wide') { V.wide = !V.wide; store.set('view', V); $('work').classList.toggle('wide', V.wide); editor(); resize(); }
-  else if (id === 'e-corner' && p) { p.c = true; p.h = [0, 0, 0, 0]; rebuild(1); commit(); } else if (id === 'e-smooth' && p) { p.c = false; delete p.h; rebuild(1); commit(); }
+  else if (id === 'e-corner' && p) { p.c = true; p.h = [0, 0, 0, 0]; settle(); } else if (id === 'e-smooth' && p) { p.c = false; delete p.h; settle(); }
   else if (id === 'e-del') delPt(); else if (id === 'e-done' && pen.length > 1) adopt(pen); else if (id === 'e-back') penBack(); else if (id === 'e-cancel') { pen = []; note = ''; editor(); }
 });
-function delPt() { if (sel < 0 || S.pts.length < 3) return; const c = S.pts.filter((_, i) => i !== sel); if (E.profile(c, 200).H < 4) return; S.pts = c; sel = -1; rebuild(1); commit(); }
+function delPt() { if (sel < 0 || S.pts.length < 3) return; const c = S.pts.filter((_, i) => i !== sel); if (E.profile(c, 200).H < 4) return; S.pts = c; sel = -1; settle(); }
 $('ctl').addEventListener('focusin', e => { if (e.target.dataset?.k && !drag && sel !== +e.target.dataset.k) { sel = +e.target.dataset.k; editor(); $('ed').querySelector(`[data-k="${sel}"]`).focus(); } });
 addEventListener('keydown', e => {
   if (!$('ed') || view !== 'constructor' || drag || e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
@@ -363,7 +377,7 @@ addEventListener('keydown', e => {
   const t = Object.keys(TOOLS).find(k => 'Key' + TOOLS[k][1] === e.code); if (t) { e.preventDefault(); setTool(t); return; }
   if (e.key === 'Escape') { setTool('select'); return; }
   const p = S.pts[sel], d = { ArrowLeft: [-.5, 0], ArrowRight: [.5, 0], ArrowUp: [0, .5], ArrowDown: [0, -.5] }[e.key]; if (!p || tool !== 'select') return;
-  if (d && !e.target.closest('#modes,#tabs,header')) { e.preventDefault(); const foc = e.target.dataset?.k, was = [p.r, p.y]; p.r = E.clamp(p.r + d[0], 1, 90); p.y += d[1]; if (E.profile(S.pts, 200).H < 4) [p.r, p.y] = was; rebuild(1); commit(); if (foc) $('ed').querySelector(`[data-k="${sel}"]`).focus(); }
+  if (d && !e.target.closest('#modes,#tabs,header')) { e.preventDefault(); const foc = e.target.dataset?.k, was = [p.r, p.y]; p.r = E.clamp(p.r + d[0], 1, 90); p.y += d[1]; if (E.profile(S.pts, 200).H < 4) [p.r, p.y] = was; settle(); if (foc) $('ed').querySelector(`[data-k="${sel}"]`)?.focus(); }
   if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); delPt(); }
 });
 addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ' && !/^(text|number)$/.test(e.target.type)) { e.preventDefault(); e.shiftKey ? travel(redo, undo) : travel(undo, redo); } });
