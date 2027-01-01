@@ -44,6 +44,13 @@ export function pdf(sheets, ink, title) {
 
 /* ---------- Чертёж лампы линиями, сантиметры ---------- */
 // view: 'front' | 'side' | 'plan'
+// часть линии выше (sg = 1) или ниже (sg = -1) уровня y, с точкой на самом уровне
+function cutY(pts, y, sg) {
+  const o = []; pts.forEach((p, i) => {
+    const q = pts[i - 1]; if (q && (q[1] - y) * (p[1] - y) < 0) { const t = (y - q[1]) / (p[1] - q[1]); o.push(q.map((v, j) => v + (p[j] - v) * t)); }
+    if ((p[1] - y) * sg > 0) o.push(p);
+  }); return o;
+}
 export function draw(S, G, view, { shade = 'full', parts = true, inner = false } = {}) {
   const { sh, rb } = G, L = sh.P.L, out = [], Y0 = G.Y0, N = S.paper.strips, axisOf = p => sh.axis(p[1] + sh.P.yMin);
   const pr = view === 'front' ? p => [p[0], p[1]] : view === 'side' ? p => [-p[2], p[1]] : p => [p[0], -p[2]];
@@ -63,9 +70,10 @@ export function draw(S, G, view, { shade = 'full', parts = true, inner = false }
     out.push({ pts: [...l, ...r], w: .35, close: 1, dash: shade === 'dash' });
   } else out.push({ pts: Array.from({ length: 96 }, (_, i) => { const p = sh.pos(TAU * i / 96, wide); return pr(p); }), w: .35, close: 1 });
   if (parts && front) for (const q of [...G.rec].sort((a, b) => (b.name === 'cord') - (a.name === 'cord'))) {
-    const isIn = ['frame', 'socket', 'bulb'].includes(q.name); if (isIn && !inner) continue; if (q.name === 'ribs' || q.name === 'outlet' || (q.name === 'cord_parts' && S.type !== 'ceiling')) continue;
+    const isIn = ['frame', 'socket', 'bulb', 'rings'].includes(q.name), out1 = !inner && S.type !== 'ceiling' && q.t === 'tube'; if (isIn && !inner && !(out1 && q.name === 'frame')) continue; if (q.name === 'ribs' || q.name === 'outlet' || (q.name === 'cord_parts' && S.type !== 'ceiling')) continue;
     if (q.t === 'tube') {
-      let pts = q.pts.map(pr); if (q.name === 'cord_parts') continue;
+      let src = q.pts; if (out1 && q.name === 'frame') src = cutY(src, G.hoopTop, 1); if (out1 && q.name === 'stand' && S.stand.kind === 'wire') src = cutY(src, G.hoopBot, -1); // снаружи видно только то, что выступает из абажура
+      if (src.length < 2) continue; let pts = src.map(pr); if (q.name === 'cord_parts') continue;
       if (q.name === 'cord' && S.type !== 'ceiling') { const lim = max(sh.P.rMax, G.foot) * 1.12, k = pts.findIndex(p => abs(p[0]) > lim); if (k > 1) pts = pts.slice(0, k); }
       const r = typeof q.r === 'function' ? q.r(.5) : q.r;
       if (r > .55 && !isIn) { const a = pts[0], b = pts[pts.length - 1], d = hypot(b[0] - a[0], b[1] - a[1]) || 1, x = -(b[1] - a[1]) / d, y = (b[0] - a[0]) / d, r0 = typeof q.r === 'function' ? q.r(0) : r, r1 = typeof q.r === 'function' ? q.r(1) : r; out.push({ pts: [[a[0] + x * r0, a[1] + y * r0], [b[0] + x * r1, b[1] + y * r1], [b[0] - x * r1, b[1] - y * r1], [a[0] - x * r0, a[1] - y * r0]], w: .3, close: 1, bg: 1 }); }
@@ -115,11 +123,15 @@ function assembly(S, G, B) {
   const P = new Sheet(), p = G.sh.P, st = S.stand, dn = S.type === 'ceiling', bl = E.BULBS[S.bulb.shape], cells = [], F = { fill: 'ink', w: .2 };
   head(P, S, 'Parts and assembly');
   cells.push(['Shade, folded', 1, (x, y) => { const n = 11, R = 24; for (let i = 0; i < n; i++) { const r = R * (p.rTop / p.rMax + (1 - p.rTop / p.rMax) * i / (n - 1)); P.poly(Array.from({ length: 60 }, (_, k) => [x + r * cos(TAU * k / 60), y + r * .4 * sin(TAU * k / 60)]), { close: 1, w: i && i < n - 1 ? .12 : .5 }); } for (let k = 0; k < S.paper.strips; k++) { const a = TAU * k / S.paper.strips, r0 = R * p.rTop / p.rMax; P.line(x + r0 * cos(a), y + r0 * .4 * sin(a), x + R * cos(a), y + R * .4 * sin(a), { w: .15 }); } }]);
-  cells.push([`Stretcher, ${cm(p.H)}`, 1, (x, y) => { const k = min(28 / p.H, 40 / (2 * max(p.rTop, p.rBot))), h = p.H * k / 2, r = max(1.6, p.rMin * .82 * k); P.poly([[x - r, y - h], [x + r, y - h], [x + r, y + h], [x - r, y + h]], { close: 1, w: .5 }); for (const [q, Y] of [[p.rTop, -h], [p.rBot, h]]) { P.line(x - q * k, y + Y, x + q * k, y + Y, { w: .5 }); P.circle(x - q * k, y + Y, .8, { w: .3, fill: 'paper' }); P.circle(x + q * k, y + Y, .8, { w: .3, fill: 'paper' }); } }]);
+  cells.push([dn ? `Stretcher, ${cm(p.H)}` : G.frameKind === 'handle' ? 'Central frame with handle' : 'Central rod and top cross', 1, (x, y) => {
+    if (!dn) { // рама как есть, вид спереди
+      const T = G.rec.filter(r => r.t === 'tube' && r.name === 'frame').map(r => r.pts.map(([a, b]) => [a, b])), A = T.flat(), m = (f, j) => f(...A.map(a => a[j])), x0 = m(min, 0), x1 = m(max, 0), y0 = m(min, 1), y1 = m(max, 1), k = min(30 / (y1 - y0), 44 / (x1 - x0));
+      for (const t of T) P.poly(t.map(([a, b]) => [x + (a - (x0 + x1) / 2) * k, y - (b - (y0 + y1) / 2) * k]), { w: .5 }); return;
+    } const k = min(28 / p.H, 40 / (2 * max(p.rTop, p.rBot))), h = p.H * k / 2, r = max(1.6, p.rMin * .82 * k); P.poly([[x - r, y - h], [x + r, y - h], [x + r, y + h], [x - r, y + h]], { close: 1, w: .5 }); for (const [q, Y] of [[p.rTop, -h], [p.rBot, h]]) { P.line(x - q * k, y + Y, x + q * k, y + Y, { w: .5 }); P.circle(x - q * k, y + Y, .8, { w: .3, fill: 'paper' }); P.circle(x + q * k, y + Y, .8, { w: .3, fill: 'paper' }); } }]);
   cells.push([`${bl.name.split(' ')[0]} bulb and ${bl.cap} socket`, S.bulb.n, (x, y) => { const k = 1.55; const q = bl.prof.map(([r, Y]) => [r * k, -Y * k]); P.poly([...q.map(([r, Y]) => [x + r, y + 5 + Y]), ...q.map(([r, Y]) => [x - r, y + 5 + Y]).reverse()], { close: 1, w: .4 }); P.poly([[x - 3, y + 3.6], [x + 3, y + 3.6], [x + 3, y + 10], [x + 1.6, y + 12.5], [x - 1.6, y + 12.5], [x - 3, y + 10]], { close: 1, ...F }); }]);
   if (!dn) {
     const len = G.legLen / max(1, G.legs);
-    if (st.kind === 'wire' || st.kind === 'wood') cells.push([`Legs, ${cm(len)}`, G.legs, (x, y) => { const wd = st.kind === 'wood'; for (let i = 0; i < G.legs; i++) { const X = x + (i - (G.legs - 1) / 2) * 8; if (wd) P.poly([[X - 1.4, y - 13], [X + 1.4, y - 13], [X + .8, y + 13], [X - .8, y + 13]], { close: 1, w: .35 }); else { P.poly([[X, y - 13], [X, y + 12], [X + 2, y + 13]], { w: .6 }); P.circle(X, y - 13, .7, F); } } }]);
+    if (st.kind === 'wire' || st.kind === 'wood') cells.push([`Legs, ${cm(len)}`, G.legs, (x, y) => { const wd = st.kind === 'wood'; for (let i = 0; i < G.legs; i++) { const X = x + (i - (G.legs - 1) / 2) * 8; if (wd) P.poly([[X - 1.4, y - 13], [X + 1.4, y - 13], [X + .8, y + 13], [X - .8, y + 13]], { close: 1, w: .35 }); else { P.poly([[X - 4, y - 13], [X, y - 13], [X, y + 12]], { w: .6 }); P.circle(X, y + 13, 1.1, F); } } }]);
     if (st.kind === 'post') cells.push([`Pole, ${cm(len)}, and foot, ${cm(st.base)}`, 1, (x, y) => { const q = G.rec.find(r => r.name === 'base').prof, m = max(...q.map(a => a[0])), t = max(...q.map(a => a[1])), k = min(34 / (2 * m), 12 / t); P.line(x, y - 15, x, y + 15 - t * k, { w: .9 }); P.poly([...q.map(([r, Y]) => [x + r * k, y + 15 - Y * k]), ...q.map(([r, Y]) => [x - r * k, y + 15 - Y * k]).reverse()], { close: 1, ...F }); }]);
     if (st.kind === 'cross') cells.push([`Planks, ${cm(len)}`, 2, (x, y) => { for (const [Y, d] of [[-6, 1], [6, -1]]) P.poly([[x - 22, y + Y - 4], ...(d < 0 ? [[x - 1.2, y + Y - 4], [x - 1.2, y + Y], [x + 1.2, y + Y], [x + 1.2, y + Y - 4]] : []), [x + 22, y + Y - 4], [x + 22, y + Y + 4], ...(d > 0 ? [[x + 1.2, y + Y + 4], [x + 1.2, y + Y], [x - 1.2, y + Y], [x - 1.2, y + Y + 4]] : []), [x - 22, y + Y + 4]], { close: 1, w: .35 }); }]);
   }
@@ -132,9 +144,9 @@ function assembly(S, G, B) {
   // собранная лампа в разрезе с выносками
   const X = draw(S, G, 'front', { shade: 'dash', inner: true }), bot = dn ? G.shadeBox[1] : 0, hg = G.shadeBox[4] - bot, bw = X.b[2] - X.b[0], ah = H - y0 - 40, k = min((ah - (dn ? 24 : 0)) / hg, 66 / bw), xc = 52 - (X.b[0] + X.b[2]) / 2 * k; place(P, X, xc, H - 26, k, 'ink', 'paper', bot, y0 + 3);
   const steps = [['Open the shade', 'Hold the two hoops and draw them apart slowly until the creases relax. Work with clean, dry hands.'],
-    ['Set the stretcher', `Pass it through the ${cm(max(p.rTop, p.rBot) * 2)} opening and turn it upright. It should hold the hoops ${cm(p.H)} apart with the paper just taut.`]];
-  if (!dn && st.kind !== 'none') steps.push({ wire: ['Fit the legs', `Hook ${G.legs} legs to the lower hoop at equal distances. Check that the lamp stands level at ${cm(B.H)}.`], wood: ['Fit the legs', `Glue or screw ${G.legs} legs into the support ring, then rest the lower hoop on it.`], post: ['Raise the pole', 'Lead the cord through the pole and out of the foot. Fix the pole in the foot, then set the stretcher on its upper end.'], cross: ['Join the cross', 'Slide the two planks together at their slots and rest the lower hoop on top.'] }[st.kind]);
-  steps.push(['Mount the socket', `Clamp the socket to the ${dn ? 'upper' : 'lower'} crossbar so that the bulb sits on the axis. Mains wiring should be checked by an electrician.`], ['Add the bulb', `${S.bulb.n > 1 ? S.bulb.n + ' LED bulbs' : 'One LED bulb'}, ${bl.cap}, ${S.bulb.K} K, about ${round(B.lm / S.bulb.n)} lm${S.bulb.n > 1 ? ' each' : ''}. ${B.clear >= 1 ? `The gap to the paper is ${cm(B.clear)}.` : 'Warning: this bulb is too large for the form.'}`]);
+    [dn ? 'Set the stretcher' : 'Set the central frame', `Pass it through the ${cm(max(p.rTop, p.rBot) * 2)} opening and turn it upright. It should hold the hoops ${cm(p.H)} apart with the paper just taut.${dn ? '' : G.frameKind === 'handle' ? ' The handle comes out through the top opening.' : ' Hook the four arms of the top cross into the rings of the upper hoop.'}`]];
+  if (!dn && st.kind !== 'none') steps.push({ wire: ['Fit the legs', `Pass ${G.legs} legs through the rings of the lower hoop and push them into the hub under the socket. Check that the lamp stands level at ${cm(B.H)}.`], wood: ['Fit the legs', `Glue or screw ${G.legs} legs into the support ring, then rest the lower hoop on it.`], post: ['Raise the pole', 'Lead the cord through the pole and out of the foot. Fix the pole in the foot, then set the hub of the central frame on its upper end.'], cross: ['Join the cross', 'Slide the two planks together at their slots and rest the lower hoop on top.'] }[st.kind]);
+  steps.push(['Mount the socket', `${dn ? 'Clamp the socket to the upper crossbar so that the bulb sits on the axis.' : S.bulb.n > 1 ? 'Clamp the sockets to the central rod.' : 'Fix the socket to the hub where the wires meet.'} Mains wiring should be checked by an electrician.`], ['Add the bulb', `${S.bulb.n > 1 ? S.bulb.n + ' LED bulbs' : 'One LED bulb'}, ${bl.cap}, ${S.bulb.K} K, about ${round(B.lm / S.bulb.n)} lm${S.bulb.n > 1 ? ' each' : ''}. ${B.clear >= 1 ? `The gap to the paper is ${cm(B.clear)}.` : 'Warning: this bulb is too large for the form.'}`]);
   if (dn) steps.push(['Hang the lamp', `Fix the canopy to the ceiling and set the drop to ${cm(S.drop)}. The cord carries the shade, so use a strain relief.`]);
   let y = y0 + 11; steps.forEach(([a, b], i) => { P.circle(107, y - 1.2, 3.1, { fill: 'ink', w: 0, stroke: 0 }); P.text(107, y + .1, String(i + 1), { size: 3.6, font: 'bold', col: 'paper', anchor: .5 }); P.text(114, y, a, { size: 3.6, font: 'bold' }); y = P.para(114, y + 5, b, 82, { size: 3.7 }) + 3.4; });
   P.rect(0, H - 12, W, 12); return P;

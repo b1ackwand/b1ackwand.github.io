@@ -235,6 +235,18 @@ function tube(m, pts, rad, seg = 6, closed = false) {
     for (let k = 0; k < seg; k++) { const a = first + i * seg + k, b = first + i * seg + (k + 1) % seg; m.quads.push(flip ? [c, a, b] : [c, b, a]); }
   }
 }
+// скругляет углы ломаной радиусом до r
+function bend(pts, r) {
+  const o = [pts[0]];
+  for (let i = 1; i < pts.length - 1; i++) {
+    const p = pts[i], a = sub(pts[i - 1], p), b = sub(pts[i + 1], p), la = hypot(...a), lb = hypot(...b), u = unit(a), v = unit(b);
+    if (dot(u, v) < -.995) { o.push(p); continue; }
+    const d = min(r, la * .45, lb * .45);
+    for (let k = 0; k <= 6; k++) { const t = k / 6, e = d * (1 - t) ** 2, f = d * t * t; o.push(p.map((c, j) => c + u[j] * e + v[j] * f)); }
+  }
+  o.push(pts[pts.length - 1]); return o;
+}
+const at0 = (p, y) => [p[0], y, p[2]];
 // тело вращения: prof [[r,y]...] снизу вверх, r=0 на концах закрывает форму
 function lathe(m, prof, o = [0, 0, 0], seg = 40, wob = null) {
   REC.push({ t: 'lathe', name: m.name, prof, o });
@@ -277,6 +289,8 @@ export const BULBS = {
   globe: { name: 'G95 globe', cap: 'E27', r: 4.75, prof: [[0, 0], [1.3, 0], [1.3, 2.4], [2.2, 3.4], [3.7, 5], [4.6, 7], [4.75, 8.7], [4.4, 10.6], [3.2, 12.4], [1.6, 13.3], [0, 13.6]] },
   candle: { name: 'C35 candle', cap: 'E14', r: 1.75, prof: [[0, 0], [.7, 0], [.7, 1.8], [1.1, 2.6], [1.7, 4.2], [1.7, 5.6], [1.2, 7.4], [.5, 9], [0, 9.8]] }
 };
+// ручка: верхнее отверстие до 18 см и абажур до 60 см высотой, не квадратный; иначе верхний крест
+export const HANDLE_MAX = 18, SHORT_MAX = 60;
 export function yBase(S) { return S.type === 'ceiling' ? 0 : S.stand.kind === 'none' ? .2 : S.stand.h; }
 
 export function build(S, q = 1) {
@@ -320,44 +334,111 @@ export function build(S, q = 1) {
   } else if (rb.si) for (let i = 1; i < rb.n; i++) ribLen += ring(a => rb.si(i, a));
   out.push(rm);
 
-  // внутренняя распорка
-  const fr = new Mesh('frame', 'steel'), ri = max(.8, P.rMin * .82), top = P.H, wire = .16;
-  const cs = [cos(.7), sin(.7) * cz];
-  let frameLen = 0;
-  const addWire = (m, pts, r = wire, seg = 8) => { tube(m, pts, r, seg); let l = 0; for (let k = 1; k < pts.length; k++) l += hypot(...sub(pts[k], pts[k - 1])); return l; };
-  for (const sd of [1, -1]) { const pts = []; for (let k = 0; k <= 24; k++) { const y = top * k / 24; pts.push(up([axis(y + P.yMin) + sd * ri * cs[0], y, sd * ri * cs[1]])); } frameLen += addWire(fr, pts); }
-  for (const [y, r] of [[S.pts[0].y - P.yMin, P.rTop], [S.pts[S.pts.length - 1].y - P.yMin, P.rBot]]) { const x = axis(y + P.yMin), k = r * .97; frameLen += addWire(fr, [up([x - k * cs[0], y, -k * cs[1]]), up([x, y, 0]), up([x + k * cs[0], y, k * cs[1]])]); }
-  out.push(fr);
+  // лампа: общие размеры
+  const dn = S.type === 'ceiling', st = S.stand, B = BULBS[S.bulb.shape], bl = B.prof[B.prof.length - 1][1], nb = S.bulb.n, lights = [];
+  const topY = S.pts[0].y - P.yMin, botY = S.pts[S.pts.length - 1].y - P.yMin;
+  const metal = dn ? 'steel' : ['black', 'white', 'brass'].includes(st.mat) ? st.mat : 'black';
+  const fr = new Mesh('frame', metal), rg = new Mesh('rings', 'steel'), soc = new Mesh('socket', 'plastic'), glass = new Mesh('bulb', 'glass');
+  let frameLen = 0, frameKind = 'plain', rings = 0, handle = 0, bulbTop = 0, hub = null;
+  const addWire = (m, pts, r = .16, seg = 8) => { tube(m, pts, r, seg); let l = 0; for (let k = 1; k < pts.length; k++) l += hypot(...sub(pts[k], pts[k - 1])); return l; };
+  const socR = B.cap === 'E27' ? 2.1 : 1.5;
+  // патрон с лампочкой: y0 верх патрона, низ на 5 см ниже
+  const fitBulb = (x, y0, z = 0) => {
+    const pr = [[0, -5], [socR * .8, -5], [socR, -4], [socR, .6], [socR * .9, .7], [0, .7]], fl = p => dn ? p.map(([r, y]) => [r, -y]).reverse() : p;
+    lathe(soc, fl(pr), up([x, y0, z]), 24); lathe(glass, fl(B.prof), up([x, y0, z]), 28); lights.push(up([x, y0 + (dn ? -1 : 1) * bl * .62, z])); bulbTop = max(bulbTop, y0 + bl);
+  };
+  if (dn) {
+    // подвес: две стойки и перекладины, патрон на стержне сверху
+    const ri = max(.8, P.rMin * .82), top = P.H, cs = [cos(.7), sin(.7) * cz];
+    for (const sd of [1, -1]) { const pts = []; for (let k = 0; k <= 24; k++) { const y = top * k / 24; pts.push(up([axis(y + P.yMin) + sd * ri * cs[0], y, sd * ri * cs[1]])); } frameLen += addWire(fr, pts); }
+    for (const [y, r] of [[topY, P.rTop], [botY, P.rBot]]) { const x = axis(y + P.yMin), k = r * .97; frameLen += addWire(fr, [up([x - k * cs[0], y, -k * cs[1]]), up([x, y, 0]), up([x + k * cs[0], y, k * cs[1]])]); }
+    for (let i = 0; i < nb; i++) { const cy = nb === 1 ? P.H * .5 : P.H * (i + .5) / nb; fitBulb(axis(cy + P.yMin) + (nb > 1 ? 3.2 : 0), cy + bl * .62); }
+    const e = (nb === 1 ? P.H * .5 : P.H * .5 / nb) + bl * .62 + 4, pts = [];
+    if (topY > e) { for (let k = 0; k <= 16; k++) { const y = lerp(topY, e, k / 16); pts.push(up([axis(y + P.yMin), y, 0])); } tube(soc, pts, .5, 10); }
+  } else {
+    // стоячая лампа: ножки и рама сходятся в ступице под патроном, с обручами их связывают колечки
+    const wr = .2, rk = st.kind === 'wire' ? st.d / 20 : .2, tw = S.sec.twist * PI / 180, hr = max(rr, .12);
+    const R0 = max(.75, rk * 2 + .35), rw = .08; // радиус колечка и его проволоки
+    const nLeg = st.kind === 'wire' ? st.n : 4, a0 = S.sec.kind === 'poly' ? PI / S.sec.n : .5, angs = Array.from({ length: nLeg }, (_, i) => a0 + TAU * i / nLeg);
+    const dir = a => { const m = hypot(cos(a), sin(a) * cz); return [cos(a) / m, sin(a) * cz / m, m]; };
+    const at = (a, q, y) => { const d = dir(a); return up([axis(y + P.yMin) + q * d[0], y, q * d[1]]); };
+    const hoop = (a, top) => (top ? P.rTop * sh.rho(a - tw * topY / P.H) : P.rBot * sh.rho(a - tw * botY / P.H)) * dir(a)[2] - hr - .1;
+    // расстояние от оси до бумаги на высоте y
+    const inner = (a, y) => {
+      let r = 1e9; for (let j = 0; j < P.M; j++) { const u = P.Y[j] - P.yMin - y, v = P.Y[j + 1] - P.yMin - y; if (u * v <= 0) r = min(r, P.R[j], P.R[j + 1]); }
+      return (r > 1e8 ? y > P.H / 2 ? P.rTop : P.rBot : r) * sh.rho(a - tw * y / P.H) * dir(a)[2] - .45;
+    };
+    const ring1 = (a, y, q) => { const c = at(a, q, y), pts = []; for (let k = 0; k < 20; k++) pts.push([c[0] + R0 * cos(TAU * k / 20), c[1], c[2] + R0 * sin(TAU * k / 20)]); tube(rg, pts, rw, 6, true); rings++; };
+    const yL = botY + rk + .7, yF = yL + rk + wr + .05, qRing = a => hoop(a) + .25 - R0, qLeg = a => max(2, qRing(a) - R0 + rw + rk + .03);
+    const hubLo = yL - rk - .3, hubHi = yF + wr + .3; hub = { angs, at, qLeg, rk, yL, hubLo };
 
-  // лампы
-  const B = BULBS[S.bulb.shape], nb = S.bulb.n, soc = new Mesh('socket', 'plastic'), glass = new Mesh('bulb', 'glass'), lights = [], dn = S.type === 'ceiling';
-  const topY = S.pts[0].y - P.yMin, botY = S.pts[S.pts.length - 1].y - P.yMin, bl = B.prof[B.prof.length - 1][1];
-  for (let i = 0; i < nb; i++) {
-    const cy = nb === 1 ? P.H * .5 : P.H * (i + .5) / nb, x = axis(cy + P.yMin) + (nb > 1 ? 3.2 : 0), sgn = dn ? -1 : 1, y0 = cy - sgn * bl * .62;
-    const rad = B.cap === 'E27' ? 2.1 : 1.5, pr = [[0, -5], [rad * .8, -5], [rad, -4], [rad, .6], [rad * .9, .7], [0, .7]];
-    const fl = (p) => dn ? p.map(([r, y]) => [r, -y]).reverse() : p;
-    lathe(soc, fl(pr), up([x, y0, 0]), 24); lathe(glass, fl(B.prof), up([x, y0, 0]), 28);
-    lights.push(up([x, cy, 0]));
+    // высота лампочки: низко, у ступицы; поднимаем, если тесно до бумаги, и опускаем в плоских формах
+    const fits = y0 => { let c = 1e9; for (let k = 0; k <= 6; k++) { const y = y0 + bl * (.25 + .75 * k / 6); if (y > 0 && y < P.H) for (const a of angs) c = min(c, inner(a, y) + .45 - B.r); } return c; };
+    const low = st.kind === 'cross' ? hubHi + 5 : st.kind === 'none' ? max(5, hubLo) : hubLo + .3, mid = P.H * .5 - bl * .62, clip = nb > 1;
+    let y0 = P.H > 60 ? mid : min(hubHi + 5, mid); y0 = max(low, y0);
+    if (!clip && fits(y0) < 4) { let best = y0, c = fits(y0); for (let y = y0; y <= mid; y += .5) { const f = fits(y); if (f > c + .05) { c = f; best = y; } if (c >= 4) break; } y0 = best; }
+    const square = S.sec.kind === 'poly' && S.sec.n <= 4;
+    frameKind = st.frame === 'handle' || st.frame === 'cross' ? st.frame : !square && P.rTop * 2 <= HANDLE_MAX && P.H <= SHORT_MAX ? 'handle' : 'cross';
+    const line = (a, y1, y2, q) => { const o = [], n = max(1, ceil(abs(y2 - y1) / 2)); for (let k = 0; k <= n; k++) { const y = lerp(y1, y2, k / n); o.push(at(a, q, y)); } return o; };
+    let last = y0 - 5;
+    if (clip) { // несколько ламп: патроны сбоку на общей стойке
+      const q = B.r + .8, aB = a0 + PI / 4;
+      for (let i = 0; i < nb; i++) { const y = max(hubHi + 5, P.H * (i + .5) / nb - bl * .62), c = at(aB, q, y); fitBulb(c[0], y, c[2]); tube(soc, [at(aB, 0, y - 3), at(aB, q, y - 3)], .45, 10); last = max(last, y - 2.4); }
+    } else fitBulb(axis(y0 + P.yMin), y0);
+    lathe(soc, [[0, hubLo], [1.9, hubLo], [2.1, hubLo + .2], [2.1, hubHi - .2], [1.9, hubHi], [0, hubHi]], up([axis(botY + P.yMin), 0, 0]), 32);
+    if (last > hubHi && !(clip && frameKind === 'cross')) tube(soc, line(a0, hubHi - .1, last + .1, 0), .5, 10);
+
+    for (const a of angs) ring1(a, botY, qRing(a));
+    // крючок: плечо от ступицы к колечку и вниз сквозь него
+    const arm = (a, y, yr, q) => frameLen += addWire(fr, bend([at(a, 1, y), at(a, q, y), at(a, q, yr - .6)], .5), wr);
+    const legged = st.kind === 'wire', two = [a0, a0 + PI], near = a => angs.some(b => abs(cos((a - b) / 2)) > .9999);
+    if (frameKind === 'handle') {
+      for (const a of two) { if (!near(a)) ring1(a, botY, qRing(a)); arm(a, yF, botY, qRing(a)); }
+      if (!legged) for (const a of angs) if (!two.some(b => abs(cos((a - b) / 2)) > .9999)) arm(a, yF, botY, qRing(a));
+      handle = clamp(P.rTop * .32, 1.5, 2.8); const qT = a => hoop(a, true) - hr - wr - .05;
+      const side = a => { // от ступицы вверх вдоль бумаги, плечо под верхним обручем, затем ручка
+        const q0 = min(qLeg(a) - rk - wr - .25, inner(a, yF)), ys = topY - 1.1, q1 = max(qT(a), min(qT(a) + 1.2, inner(a, ys))), N = 40, d = dir(a), f = y => lerp(q0, q1, (y - yF) / (ys - yF)); let hull = [], straight = S.sec.bend || S.sec.wave;
+        // у изогнутой лампы рама остаётся прямой, пока помещается между лампочкой и бумагой
+        for (let k = 1; straight && k < N; k++) { const y = lerp(yF, ys, k / N), x = axis(y + P.yMin), u = f(y) - x * d[0], r = inner(a, y), v = x * d[1]; if (v * v > r * r || u > sqrt(r * r - v * v) || u < min(f(y), B.r + 1)) straight = false; }
+        if (straight) { const w = y => up([f(y) * d[0], y, f(y) * d[1]]); return [at(a, 1, yF), w(yF), w(ys), at(a, qT(a), topY), up([qT(a) * .8 * d[0], topY + handle, qT(a) * .8 * d[1]])]; }
+        for (let k = 0; k <= N; k++) { // прямая проволока, огибающая узкие места
+          const y = lerp(yF, ys, k / N), p = [k === 0 ? q0 : k === N ? q1 : inner(a, y), y];
+          while (hull.length > 1) { const [u, v] = hull.slice(-2); if ((v[0] - u[0]) * (p[1] - u[1]) < (p[0] - u[0]) * (v[1] - u[1])) break; hull.pop(); }
+          hull.push(p);
+        }
+        const up1 = []; hull.forEach(([q, y], i) => { if (i) { const [u, v] = hull[i - 1], n = S.sec.bend || S.sec.wave ? max(1, ceil((y - v) / 2)) : 1; for (let k = 1; k < n; k++) up1.push(at(a, lerp(u, q, k / n), lerp(v, y, k / n))); } up1.push(at(a, q, y)); });
+        return [at(a, 1, yF), ...up1, at(a, qT(a), topY), up([axis(topY + P.yMin) + qT(a) * .8 * d[0], topY + handle, qT(a) * .8 * d[1]])];
+      };
+      frameLen += addWire(fr, bend([...side(two[0]), ...side(two[1]).reverse()], .6), wr, 10);
+    } else {
+      if (!legged) for (const a of angs) arm(a, yF, botY, qRing(a));
+      // стойка идёт рядом с лампочкой, над ней возвращается на ось; сверху крест с четырьмя колечками
+      const aR = a0 + PI / 4, off = clip ? 0 : B.r + .9, yT = topY + .45, free = bulbTop + 3 < topY - 1, qC = clip || free ? 0 : off, pts = [];
+      if (off) pts.push(at(aR, 1, yF), ...line(aR, yF, free ? bulbTop + .8 : yT + 3, off)); else pts.push(...line(aR, hubHi - .1, yT + 3, 0));
+      if (off && free) pts.push(...line(aR, bulbTop + 3, yT + 3, 0));
+      handle = yT + 3 - topY; frameLen += addWire(fr, bend(pts, .7), .26, 10);
+      const C = at(aR, qC, yT); lathe(soc, [[0, -.9], [.6, -.9], [.6, -.25], [1.7, -.25], [1.7, .25], [.6, .25], [0, .25]], C, 28);
+      for (let i = 0; i < 4; i++) { const a = (square ? a0 + tw * topY / P.H : a0) + TAU * i / 4, q = hoop(a, true) + .25 - R0; ring1(a, topY, q); const e = at(a, q, yT); frameLen += addWire(fr, bend([C, e, [e[0], e[1] - 1.1, e[2]]], .4), wr); }
+    }
+    hub.low = min(hubLo, clip ? hubLo : y0 - 5);
   }
-  { // стержень к патронам
-    const last = nb === 1 ? P.H * .5 : dn ? P.H * .5 / nb : P.H * (nb - .5) / nb, a = dn ? topY : botY, e = last + (dn ? 1 : -1) * (bl * .62 + 4), pts = [];
-    if (dn ? a > e : a < e) { for (let k = 0; k <= 16; k++) { const y = lerp(a, e, k / 16); pts.push(up([axis(y + P.yMin), y, 0])); } tube(soc, pts, .5, 10); }
-  }
+  out.push(fr); if (rg.pos.length) out.push(rg);
   out.push(soc, glass);
 
   // опора
-  const st = S.stand, sm = new Mesh('stand', st.mat, true), cord = new Mesh('cord', 'cord'), hw = new Mesh('cord_parts', 'cordparts');
+  const sm = new Mesh('stand', st.mat, true), cord = new Mesh('cord', 'cord'), hw = new Mesh('cord_parts', 'cordparts');
   const xb = axis(P.yMin), rB = P.rBot, info = { legLen: 0, foot: rB, legs: 0 }, h = Y0;
   let start = null;
   if (S.type !== 'ceiling') {
     const kind = st.kind, rk = st.d / 20;
     if (kind === 'wire') {
-      for (let i = 0; i < st.n; i++) {
-        const a = TAU * i / st.n + .5, r1 = rB * .97, r2 = rB + st.splay, pts = [];
-        for (let k = 0; k <= 10; k++) { const t = k / 10, r = lerp(r1, r2, t * t * .4 + t * .6); pts.push([xb + r * cos(a), lerp(h + .2, rk, t), r * sin(a) * cz]); }
-        for (let k = 1; k <= 3; k++) pts.push([xb + (r2 + k * .5) * cos(a), rk, (r2 + k * .5) * sin(a) * cz]);
-        info.legLen += addWire(sm, pts, rk, 10);
+      const ball = max(.45, rk * 2); // шарик на конце ножки
+      for (const a of hub.angs) {
+        const q = hub.qLeg(a), f = at0(hub.at(a, max(2, q + st.splay), 0), ball);
+        info.legLen += addWire(sm, bend([f, hub.at(a, q, hub.yL), hub.at(a, 1, hub.yL)], max(.8, rk * 2.5)), rk, 12);
+        lathe(sm, Array.from({ length: 13 }, (_, k) => [ball * sin(PI * k / 12), -ball * cos(PI * k / 12)]), f, 20);
       }
+      info.ball = ball;
       info.foot = rB + st.splay; info.legs = st.n;
     } else if (kind === 'wood') {
       const R = rB + .8, t = clamp(rk * 2.2, 1, 3);
@@ -369,7 +450,7 @@ export function build(S, q = 1) {
       const pr = { disc: [[0, 0], [br - .2, 0], [br, .2], [br, 1], [br - .2, 1.2], [0, 1.2]], dome: [[0, 0], ...Array.from({ length: 12 }, (_, i) => { const a = i / 11 * PI / 2; return [br * cos(a) ** .7, bh * sin(a)]; })], drum: [[0, 0], [br - .3, 0], [br, .3], [br, bh - .5], [br - .5, bh], [0, bh]], stone: [[0, 0], [br * .72, 0], [br * .93, bh * .16], [br, bh * .42], [br * .93, bh * .68], [br * .7, bh * .9], [br * .35, bh], [0, bh * 1.01]] }[st.shape];
       const bm = new Mesh('base', st.shape === 'stone' ? 'stone' : st.shape === 'drum' ? 'wood' : st.mat);
       lathe(bm, pr, [xb, 0, 0], 64, st.shape === 'stone' ? (a, t) => 1 + .07 * sin(a * 2 + 1 + t) + .04 * sin(a * 3 + t * 4) : null); out.push(bm);
-      info.legLen = addWire(sm, [[xb, bh * .9, 0], [xb, h * .5 + bh * .5, 0], [xb, h + .4, 0]], rk, 18);
+      info.legLen = addWire(sm, [[xb, bh * .9, 0], [xb, h * .5 + bh * .5, 0], [xb, h + hub.low + .2, 0]], rk, 18);
       info.foot = br; info.legs = 1; start = [xb, .25, -br * .97];
     } else if (kind === 'cross') {
       const R = rB + st.splay, t = max(.8, rk * 1.4);
@@ -389,7 +470,7 @@ export function build(S, q = 1) {
       const pts = [];
       if (start) pts.push([xb, start[1], start[2] + 1.5], start);
       else if (st.kind === 'none') pts.push([xb, .3, -rB * cz * .6], [xb, .3, -rB * cz * 1.02]);
-      else for (let k = 0; k <= 10; k++) { const t = k / 10; pts.push([xb - 1.2 * sin(PI * t / 2), lerp(h, rc, 1 - (1 - t) ** 1.6), -t * t * 5]); }
+      else for (let k = 0; k <= 10; k++) { const t = k / 10; pts.push([xb - 1.2 * sin(PI * t / 2), lerp(h + (st.kind === 'wire' ? hub.low : 0), rc, 1 - (1 - t) ** 1.6), -t * t * 5]); }
       // по полу: плавная дуга до розетки, лишняя длина лежит бухтой
       const p0 = pts[pts.length - 1], tx = xb + max(P.rMax, info.foot) + 21, tz = min(p0[2] - 4, -P.rMax * cz * .55 - 6);
       let fit = 1; const arc = f => { const X = lerp(p0[0], tx, f), Z = lerp(p0[2], tz, f), d = hypot(X - p0[0], Z - p0[2]), o = []; for (let i = 0; i <= 80; i++) { const t = i / 80, a = 2 * t ** 3 - 3 * t * t + 1, b = t ** 3 - 2 * t * t + t, e = 1 - a, g = t ** 3 - t * t; o.push([a * p0[0] + e * X + g * d * .9, 0, a * p0[2] + e * Z - b * d * .7]); } return o; };
@@ -420,7 +501,8 @@ export function build(S, q = 1) {
   }
   const mm = [1e9, 1e9, 1e9, -1e9, -1e9, -1e9];
   for (let i = 0; i < paper.pos.length; i++) { const k = i % 3; mm[k] = min(mm[k], paper.pos[i]); mm[k + 3] = max(mm[k + 3], paper.pos[i]); }
-  return { meshes: out, rec: REC, sh, rb, lights, Y0, shadeBox: mm, ribLen, hoopLen, frameLen, cordLen, ...info };
+  if (!dn) mm[4] = max(mm[4], Y0 + topY + handle + .2);
+  return { meshes: out, frameKind, rings, hoopTop: Y0 + topY, hoopBot: Y0 + botY, bulbOut: !dn && bulbTop > topY + handle,  rec: REC, sh, rb, lights, Y0, shadeBox: mm, ribLen, hoopLen, frameLen, cordLen, ...info };
 }
 
 /* ---------- Материалы и проверки ---------- */
@@ -436,12 +518,13 @@ export function bom(S, G) {
   // зазор от колбы до бумаги
   const B = BULBS[S.bulb.shape], bl = B.prof[B.prof.length - 1][1]; let clear = 1e9;
   for (const l of G.lights) { const c = [l[0], l[1] - G.Y0, l[2]]; for (let j = 0; j <= 60; j++) for (let i = 0; i < 24; i++) { const p = sh.pos(TAU * i / 24, L * j / 60), dy = max(0, abs(p[1] - c[1]) - bl * .5); clear = min(clear, hypot(p[0] - c[0], dy, p[2] - c[2]) - B.r); } }
-  const open = 2 * max(P.rTop, P.rBot), tot = P.H + max(0, G.Y0), lm = round(clamp(area / 1e4 * 900 + 250, 250, 2600) / 50) * 50, W1 = lm / S.bulb.n / 100;
+  const open = 2 * max(P.rTop, P.rBot), tot = S.type === 'ceiling' ? P.H : G.shadeBox[4], lm = round(clamp(area / 1e4 * 900 + 250, 250, 2600) / 50) * 50, W1 = lm / S.bulb.n / 100;
   const T = [];
   T.push(clear < 1 ? [2, 'The bulb touches the paper or sticks out of the form. Use a smaller bulb or widen the neck'] : clear < 4 ? [1, `${clear.toFixed(1)} cm between bulb and paper. Aim for at least 4 cm and use LED only`] : [0, `${clear.toFixed(1)} cm between bulb and paper`]);
   T.push(open < B.r * 2 + 1 ? [2, `The bulb will not fit through the ${open.toFixed(0)} cm opening`] : [0, `The bulb fits through the ${open.toFixed(0)} cm opening`]);
   const pass = 2 * P.rMin * S.open / 2 / minR(S);
   T.push(pass < S.open - .2 ? [2, `The narrowest passage is ${pass.toFixed(0)} cm, less than the ${S.open} cm minimum. The mould may not come out and warm air may not escape`] : [0, `The narrowest passage is ${pass.toFixed(0)} cm, enough for the mould and warm air`]);
+  if (G.bulbOut) T.push([2, 'The bulb sticks out of the top opening. Use a smaller bulb or a taller form']);
   T.push(across < 1 ? [2, `A ${sw.toFixed(0)} cm strip is wider than the sheet. Add more strips`] : sw > 16 && S.sec.kind !== 'poly' ? [1, `${sw.toFixed(0)} cm strips are wide for a curved form, the paper will pucker`] : [0, `${sw.toFixed(1)} cm strips will follow the form`]);
   if (rb.count) T.push(S.ribs.gap > 6 ? [1, `A ${S.ribs.gap} cm rib spacing is wide, the paper will sag`] : [0, `A ${rb.gap.toFixed(1)} cm rib spacing holds the paper`]);
   else T.push([1, 'Without ribs only the hoops and stretcher hold the form. Use paper above 60 g/m²']);
@@ -504,12 +587,12 @@ export const DEF = { open: 10,
   sec: { kind: 'round', n: 6, soft: .3, oval: 1, twist: 0, bend: 0, wave: 0 },
   ribs: { mode: 'spiral', gap: 1.6, d: 1.6, dark: .6 },
   paper: { color: '#f6efe0', crumple: .25, crease: 1, sag: .5, strips: 12, lap: 5, gsm: 40, sheetW: 63, sheetL: 93, fiber: .5, print: 'none', ink: '#b8402a', size: .4 },
-  stand: { kind: 'wire', h: 8, n: 3, splay: 3, d: 4, mat: 'black', base: 18, shape: 'disc' },
+  stand: { kind: 'wire', h: 8, n: 4, splay: 2, d: 4, mat: 'black', base: 18, shape: 'disc', frame: 'auto' },
   cord: { on: true, len: 180, color: '#1c1b1a' }, bulb: { shape: 'a60', n: 1, K: 2700 }
 };
 const mk = (name, type, pts, o = {}) => { const s = structuredClone(DEF); Object.assign(s, { name, type, pts: pt(pts) }); for (const k in o) typeof o[k] === 'object' ? Object.assign(s[k], o[k]) : s[k] = o[k]; return s; };
 export const PRESETS = [
-  mk('Pebble', 'table', [[6.1, 34], [17, 31], [25, 20], [22, 7], [9, 0]], { sec: { oval: .82, bend: 0, wave: -2 }, ribs: { mode: 'free', gap: 1.7 }, paper: { crumple: .4, strips: 14 }, stand: { kind: 'wire', h: 9, n: 3, splay: 4 } }),
+  mk('Pebble', 'table', [[6.1, 34], [17, 31], [25, 20], [22, 7], [9, 0]], { sec: { oval: .82, bend: 0, wave: -2 }, ribs: { mode: 'free', gap: 1.7 }, paper: { crumple: .4, strips: 14 }, stand: { kind: 'wire', h: 9, n: 4, splay: 2 } }),
   mk('Full Moon', 'ceiling', ball(27, .97, 6), { ribs: { gap: 1.4 }, paper: { strips: 16, crumple: .15 }, drop: 50 }),
   mk('Drum', 'table', [[8, 30], [19, 28.5, 1], [20.5, 15], [19, 1.5, 1], [8, 0]], { ribs: { mode: 'rings', gap: 2 }, stand: { kind: 'wood', h: 13, n: 3, splay: 3, d: 14, mat: 'wood' }, paper: { strips: 14 } }),
   mk('Pumpkin', 'table', [[6.6, 27], [15, 26], [25, 15], [19, 3], [9, 0]], { sec: { kind: 'lobe', n: 9, soft: .25 }, ribs: { mode: 'rings', gap: 1.5 }, paper: { strips: 18, crumple: .3, color: '#f3dfba' }, stand: { kind: 'none' } }),

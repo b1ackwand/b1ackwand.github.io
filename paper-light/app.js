@@ -21,7 +21,8 @@ function sane(o) {
   const pts = o.pts.filter(p => p && isFinite(p.r) && isFinite(p.y)).slice(0, MAXP).map(p => ({ r: E.clamp(+p.r, 1, 90), y: E.clamp(+p.y, -50, 300), c: !!p.c, ...(Array.isArray(p.h) && p.h.length === 4 && p.h.every(Number.isFinite) ? { h: p.h.map(v => E.clamp(v, -300, 300)) } : {}) }));
   if (pts.length < 2 || E.profile(pts, 200).H < 2) return null;
   const merge = (d, v) => { for (const k in d) { if (k === 'pts' || v?.[k] === undefined) continue; if (typeof d[k] === 'object') merge(d[k], v[k]); else if (typeof v[k] === typeof d[k] && (typeof v[k] !== 'number' || isFinite(v[k]))) d[k] = v[k]; } };
-  merge(s, o); s.pts = pts; s.name = s.name.slice(0, 40); return s;
+  merge(s, o); if (s.stand.kind === 'wire' && s.stand.n === 3 && o.stand?.frame === undefined) s.stand.n = 4; // раньше по умолчанию было три ножки
+  s.pts = pts; s.name = s.name.slice(0, 40); return s;
 }
 let ends0 = null; // линия до начала движения ползунка
 let S = sane(store.get('current')) || clone(E.PRESETS[0]);
@@ -123,7 +124,7 @@ class Lamp {
       if (!m.pos.length) continue; const geo = toGeo(m); let mat = MAT[m.mat];
       if (m.name === 'paper') { mat = this.paper; for (const k in m.attr) geo.setAttribute(k, new THREE.BufferAttribute(new Float32Array(m.attr[k]), 1)); glow(geo, G.lights); }
       else if (!m.smooth) mat = mat.clone(), mat.flatShading = true;
-      const o = new THREE.Mesh(geo, mat); o.name = m.name; o.receiveShadow = !['bulb', 'paper'].includes(m.name); o.castShadow = !['bulb', 'ribs', 'socket', 'frame'].includes(m.name); if (['paper', 'cord', 'cord_parts'].includes(m.name)) o.customDistanceMaterial = noPoint; this.group.add(o);
+      const o = new THREE.Mesh(geo, mat); o.name = m.name; o.receiveShadow = !['bulb', 'paper'].includes(m.name); o.castShadow = !['bulb', 'ribs', 'socket', 'frame', 'rings'].includes(m.name); if (['paper', 'cord', 'cord_parts'].includes(m.name)) o.customDistanceMaterial = noPoint; this.group.add(o);
     }
     const P = G.sh.P, per = P.rMax * 6.283, u = this.paper.userData.u, k = JSON.stringify([S.paper.color, S.paper.fiber, S.paper.print, S.paper.ink, S.paper.size, per | 0, P.L | 0]);
     if (k !== this.key && q === 1) { this.key = k; bakeColor(this.cv, S, G, tex); this.map?.dispose(); this.map = new THREE.CanvasTexture(this.cv); this.map.colorSpace = THREE.SRGBColorSpace; this.map.wrapS = THREE.RepeatWrapping; this.map.anisotropy = 8; const had = !!this.paper.map; this.paper.map = this.map; if (!had) this.paper.needsUpdate = true; }
@@ -207,7 +208,7 @@ const CT = {
     sl('paper.strips', 'Vertical strips', 4, 32, 1), sl('paper.lap', 'Overlap', 3, 12, 1, 'mm'), sl('paper.gsm', 'Paper weight', 20, 120, 5, 'g/m²'), sl('paper.sheetW', 'Sheet width', 20, 150, 1, 'cm'), sl('paper.sheetL', 'Sheet length', 30, 1000, 1, 'cm')],
   stand: [sg('type', 'Type', { table: 'Table', floor: 'Floor', ceiling: 'Ceiling' }), sl('drop', 'Drop length', 10, 200, 1, 'cm', s => s.type === 'ceiling'),
     sg('stand.kind', 'Base', { wire: 'Wire legs', wood: 'Wooden legs', post: 'Pole', cross: 'Cross', none: 'No base' }, lampOnly), sl('stand.h', 'Base height', 2, 140, 1, 'cm', s => lampOnly(s) && s.stand.kind !== 'none'), sl('stand.n', 'Legs', 3, 6, 1, '', st('wire', 'wood')), sl('stand.splay', 'Splay', -4, 30, .5, 'cm', st('wire', 'wood', 'cross')), sl('stand.d', 'Thickness', 2, 30, 1, 'mm', s => lampOnly(s) && s.stand.kind !== 'none'),
-    sg('stand.mat', 'Material', { black: 'Black', white: 'White', brass: 'Brass', wood: 'Light wood', dark: 'Dark wood' }, s => lampOnly(s) && s.stand.kind !== 'none'), sg('stand.shape', 'Foot', { disc: 'Disc', dome: 'Dome', drum: 'Block', stone: 'Stone' }, st('post')), sl('stand.base', 'Foot diameter', 8, 50, 1, 'cm', st('post')), { t: 'hr' },
+    sg('stand.mat', 'Material', { black: 'Black', white: 'White', brass: 'Brass', wood: 'Light wood', dark: 'Dark wood' }, s => lampOnly(s) && s.stand.kind !== 'none'), sg('stand.shape', 'Foot', { disc: 'Disc', dome: 'Dome', drum: 'Block', stone: 'Stone' }, st('post')), sl('stand.base', 'Foot diameter', 8, 50, 1, 'cm', st('post')), sg('stand.frame', 'Central frame', { auto: 'Auto', handle: 'Handle', cross: 'Top cross' }, lampOnly), { t: 'hr' },
     sg('cord.on', 'Cord', { true: 'Yes', false: 'No' }), sl('cord.len', 'Length along the floor', 60, 400, 10, 'cm', s => lampOnly(s) && s.cord.on), sw('cord.color', 'Cord colour', ['#1c1b1a', '#efe9dc', '#a87f45', '#a83a22'], s => s.cord.on)],
   light: [sg('bulb.shape', 'Bulb', { a60: 'Pear', globe: 'Globe', candle: 'Candle' }), sl('bulb.n', 'Quantity', 1, 3, 1), sl('bulb.K', 'Colour temperature', 2200, 5000, 100, 'K'), sl('v.power', 'Brightness on screen', .15, 1.4, .01, '%', null, pct), { t: 'hr' }, sl('v.room', 'Room light', 0, 1, .01, '%', null, pct), sw('v.bg', 'Backdrop', ['#5d3f2d', '#cbc3b4', '#383531', '#6d6a55', '#7d3f2e'])]
 };
@@ -407,10 +408,11 @@ function bill() {
   r.push(['Paper strips', `Up to ${num(b.sw)} cm wide, ${num(b.sl, 0)} cm long`, `${b.N} pcs`]);
   if (b.rib) r.push([{ spiral: 'Rod for the spiral', rings: 'Rod rings', free: 'Irregular rod rings' }[s.ribs.mode], `Bamboo or rattan, ${num(s.ribs.d)} mm diameter, ${num(G.rb.gap)} cm spacing, ${s.ribs.mode === 'spiral' ? G.rb.count + ' turns' : G.rb.count - 2 + ' rings'}`, `${mtr(b.rib)} m`]);
   r.push(['Two hoops', `Top ${num(P.rTop * 2)} cm, bottom ${num(P.rBot * 2)} cm in diameter`, `${mtr(b.hoop * 1.1)} m`]);
-  r.push(['Stretcher', '3 mm steel wire: two uprights and two crossbars', `${mtr(b.wire * 1.05)} m`]);
+  r.push(s.type === 'ceiling' ? ['Stretcher', '3 mm steel wire: two uprights and two crossbars', `${mtr(b.wire * 1.05)} m`] : G.frameKind === 'handle' ? ['Central frame with handle', '4 mm steel wire, bent into a handle above the top opening', `${mtr(b.wire * 1.05)} m`] : ['Central rod and top cross', '5 mm rod, four 4 mm arms hooked to the top hoop', `${mtr(b.wire * 1.05)} m`]);
+  if (G.rings) r.push(['Steel rings', `Tied to the hoops: ${G.frameKind === 'cross' ? G.rings - 4 + ' at the bottom, 4 at the top' : 'all at the bottom'}`, `${G.rings} pcs`]);
   if (s.type !== 'ceiling' && st.kind !== 'none') {
     const m = NAMES[st.mat], l = G.legLen, one = num(l / Math.max(1, G.legs), 0);
-    r.push(st.kind === 'wire' ? ['Wire legs', `${m}, ${st.d} mm diameter`, `${G.legs} × ${one} cm`] : st.kind === 'wood' ? ['Legs and support ring', `${m}, tapered from ${num(st.d * 1.5, 0)} to ${num(st.d * .9, 0)} mm`, `${G.legs} × ${one} cm`] : st.kind === 'post' ? ['Pole', `${m} tube, ${st.d} mm diameter, cord runs inside`, `${one} cm`] : ['Cross base', `${m}, two slotted planks, ${st.h} cm high, ${num(Math.max(1.6, st.d * .14), 1)} cm thick`, `2 × ${num(l / 2, 0)} cm`]);
+    r.push(st.kind === 'wire' ? ['Wire legs', `${m}, ${st.d} mm diameter, ${num(G.ball * 20, 0)} mm ball feet, pass through the rings into the socket hub`, `${G.legs} × ${one} cm`] : st.kind === 'wood' ? ['Legs and support ring', `${m}, tapered from ${num(st.d * 1.5, 0)} to ${num(st.d * .9, 0)} mm`, `${G.legs} × ${one} cm`] : st.kind === 'post' ? ['Pole', `${m} tube, ${st.d} mm diameter, cord runs inside`, `${one} cm`] : ['Cross base', `${m}, two slotted planks, ${st.h} cm high, ${num(Math.max(1.6, st.d * .14), 1)} cm thick`, `2 × ${num(l / 2, 0)} cm`]);
     if (st.kind === 'post') r.push(['Foot', { disc: '12 mm steel disc', dome: 'Cast dome', drum: 'Wooden cylinder', stone: 'Drilled stone' }[st.shape], `⌀ ${st.base} cm`]);
   }
   const bl = E.BULBS[s.bulb.shape]; r.push([`LED bulb, ${bl.name}`, `${bl.cap}, ${s.bulb.K} K, about ${num(b.lm / s.bulb.n, 0)} lm or ${num(Math.ceil(b.watt), 0)} W each`, `${s.bulb.n} ${s.bulb.n > 1 ? 'pcs' : 'pc'}`], ['Socket', bl.cap, `${s.bulb.n} ${s.bulb.n > 1 ? 'pcs' : 'pc'}`]);
@@ -494,7 +496,7 @@ async function give(filename, data) {
   catch (e) { say(e?.code === 'declined' ? 'Download cancelled.' : 'The file was not saved. Please try again.'); }
 }
 const png = cv => new Promise(r => cv.toBlob(b => b.arrayBuffer().then(r), 'image/png'));
-function parts() { const no = new Set(); if (!$('xc').checked) ['cord', 'cord_parts'].forEach(x => no.add(x)); if (!$('xo').checked) no.add('outlet'); if (!$('xs').checked) ['stand', 'base'].forEach(x => no.add(x)); if (!$('xb').checked) ['bulb', 'socket', 'frame'].forEach(x => no.add(x)); return n => !no.has(n); }
+function parts() { const no = new Set(); if (!$('xc').checked) ['cord', 'cord_parts'].forEach(x => no.add(x)); if (!$('xo').checked) no.add('outlet'); if (!$('xs').checked) ['stand', 'base'].forEach(x => no.add(x)); if (!$('xb').checked) ['bulb', 'socket', 'frame', 'rings'].forEach(x => no.add(x)); return n => !no.has(n); }
 function bumpBaked() { const G = lamp.G, rx = lamp.bump.repeat.x, ry = lamp.bump.repeat.y, n = 2048, c = document.createElement('canvas'); c.width = c.height = n; const g = c.getContext('2d'); for (let i = 0; i < rx; i++) for (let j = 0; j < ry; j++) g.drawImage(BUMP, i * n / rx, n - (j + 1) * n / ry, n / rx + 1, n / ry + 1); return c; }
 const busy = f => async e => { const b = e.currentTarget; b.disabled = true; say('Preparing the file'); await new Promise(r => setTimeout(r, 30)); try { if (lamp.G.meshes[0].cols < 200) rebuild(1); await f(); } catch (x) { console.error(x); say('Export failed. Please try again.'); } b.disabled = false; };
 $('xobj').onclick = busy(async () => {
